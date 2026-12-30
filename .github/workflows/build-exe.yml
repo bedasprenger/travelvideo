@@ -1,0 +1,31 @@
+name: Windows-exe bauen
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: choco install ffmpeg -y --no-progress
+      - run: pip install pyinstaller
+      - name: Skript testen
+        run: python tests/test_split.py
+      - run: pyinstaller --onefile --console --name 01_split scripts/01_split.py
+      - name: exe testen
+        run: python tests/test_split.py dist/01_split.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 01_split-windows
+          path: dist/01_split.exe
+          if-no-files-found: error
