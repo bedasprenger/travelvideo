@@ -58,6 +58,30 @@ bleiben gespeichert: Ein neuer Lauf mit anderer Länge kostet nichts.
 **Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/02_select_portabel.zip)
 (ganz entpacken, dann `02_select starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 02_select`
 
+## 03_trim: Auf die beste Stelle zuschneiden
+
+Gemini sucht in jedem Clip aus `Szenen_Auswahl` die beste Stelle (5 bis 10 Sekunden). Das Programm
+schneidet eine Kopie bildgenau darauf zu und legt sie in `Szenen_Zuschnitt` ab. Dafür wird neu kodiert
+(H.264, CRF 17, Originalauflösung und originale Bildzeiten). `Szenen_Auswahl` bleibt unverändert.
+Clips, die schon kurz genug sind, werden unverändert kopiert. Die Stellen mit Begründung stehen in
+`Zuschnitt_Stellen.csv`.
+
+```
+python scripts\03_trim.py "E:\Videoquelle" --anzahl 5
+```
+
+| Option | Bedeutung | Standard |
+|---|---|---|
+| `--min`, `--max` | erlaubte Länge in Sekunden (Änderung kostet erneut) | 5, 10 |
+| `--anzahl` | nur die ersten Clips, zum Testen | alle |
+| `--modell`, `--neu`, `--ja` | wie bei 02_select | |
+
+Der Film wird durch den Zuschnitt kürzer. Am Ende nennt das Programm die Ziellänge, mit der
+`02_select` noch einmal laufen soll, um das auszugleichen.
+
+**Download:** [03_trim_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-8htx6i/download/03_trim_portabel.zip)
+(ganz entpacken, dann `03_trim starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 03_trim`
+
 ---
 
 Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
