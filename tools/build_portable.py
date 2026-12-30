@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """
-Baut download/01_split_portabel.zip: 01_split.py mit einem portablen Python.
+Baut download/<programm>_portabel.zip: ein Skript mit einem portablen Python.
 
 Statt einer selbst gebauten, unsignierten exe enthält das Paket das unveränderte,
 von der Python Software Foundation signierte python.exe. Virenscanner kennen es,
 eine mit PyInstaller gebaute exe wird dagegen gern als verdächtig gemeldet.
 
-  python tools/build_portable.py
+  python tools/build_portable.py 01_split
+  python tools/build_portable.py 02_select
 """
+import argparse
 import hashlib
 import io
+import subprocess
+import sys
+import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -19,30 +24,47 @@ URL = f"https://api.nuget.org/v3-flatcontainer/python/{VERSION}/python.{VERSION}
 SHA256 = "0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8"
 
 WURZEL = Path(__file__).resolve().parents[1]
-ZIEL = WURZEL / "download" / "01_split_portabel.zip"
-ORDNER = "01_split"
 DATEIEN = ("python.exe", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt")
 UNNOETIG = {"site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "venv"}
 
 START = r"""@echo off
 chcp 65001 >nul
-"%~dp0programm\python.exe" -X utf8 "%~dp0programm\01_split.py" %*
+"%~dp0programm\python.exe" -X utf8 "%~dp0programm\@NAME@.py" %*
 set CODE=%ERRORLEVEL%
 echo.
 pause
 exit /b %CODE%
 """
 
-LIESMICH = """01_split: Clips verlustfrei teilen
+LIESMICH = """@TITEL@
 
 1. Diese ZIP-Datei ganz entpacken (Rechtsklick, "Alle extrahieren").
-2. "01_split starten.cmd" doppelklicken.
+2. "@NAME@ starten.cmd" doppelklicken.
 
 Einmalig noetig ist ffmpeg. Im Terminal eingeben: winget install Gyan.FFmpeg
 """
 
+TITEL = {"01_split": "01_split: Clips verlustfrei teilen",
+         "02_select": "02_select: Die besten Clips mit Gemini auswaehlen"}
+ZUSATZ = {"02_select": "Der Gemini-Schluessel muss in der Umgebungsvariable "
+                       "GEMINI_API_KEY_TRAVELVIDEO stehen.\n"}
+
+
+def lade_pakete(liste: Path, ziel: str) -> None:
+    """Lädt die Windows-Pakete von PyPI. Versionen und Prüfsummen stehen in der Liste."""
+    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", ziel,
+                    "--platform", "win_amd64", "--python-version", "3.12", "--implementation", "cp",
+                    "--only-binary=:all:", "--no-deps", "--no-compile", "--require-hashes",
+                    "-r", str(liste)], check=True)
+
 
 def hauptteil() -> None:
+    parser = argparse.ArgumentParser(description="Baut ein portables Windows-Paket.")
+    parser.add_argument("name", choices=TITEL)
+    name = parser.parse_args().name
+    liste = WURZEL / "tools" / f"{name}_pakete.txt"
+    zip_datei = WURZEL / "download" / f"{name}_portabel.zip"
+
     with urllib.request.urlopen(URL) as antwort:
         paket = antwort.read()
     if hashlib.sha256(paket).hexdigest() != SHA256:
@@ -51,25 +73,40 @@ def hauptteil() -> None:
 
     bibliothek = io.BytesIO()
     with zipfile.ZipFile(bibliothek, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in quelle.namelist():
-            teile = name.split("/")
-            if name.startswith("tools/Lib/") and name.endswith(".py") and teile[2] not in UNNOETIG:
-                z.writestr(name.removeprefix("tools/Lib/"), quelle.read(name))
+        for datei in quelle.namelist():
+            teile = datei.split("/")
+            if datei.startswith("tools/Lib/") and datei.endswith(".py") and teile[2] not in UNNOETIG:
+                z.writestr(datei.removeprefix("tools/Lib/"), quelle.read(datei))
 
-    ZIEL.parent.mkdir(exist_ok=True)
-    with zipfile.ZipFile(ZIEL, "w", zipfile.ZIP_DEFLATED) as z:
-        def lege_ab(name: str, inhalt: bytes) -> None:
-            z.writestr(f"{ORDNER}/{name}", inhalt)
+    def text(vorlage: str) -> bytes:
+        fertig = vorlage.replace("@NAME@", name).replace("@TITEL@", TITEL[name])
+        return fertig.replace("\n", "\r\n").encode("ascii")
 
-        lege_ab("01_split starten.cmd", START.replace("\n", "\r\n").encode("ascii"))
-        lege_ab("LIESMICH.txt", LIESMICH.replace("\n", "\r\n").encode("ascii"))
-        lege_ab("programm/01_split.py", (WURZEL / "scripts" / "01_split.py").read_bytes())
+    zip_datei.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(zip_datei, "w", zipfile.ZIP_DEFLATED) as z:
+        def lege_ab(ziel: str, inhalt: bytes) -> None:
+            z.writestr(f"{name}/{ziel}", inhalt)
+
+        lege_ab(f"{name} starten.cmd", text(START))
+        lege_ab("LIESMICH.txt", text(LIESMICH + ZUSATZ.get(name, "")))
+        lege_ab(f"programm/{name}.py", (WURZEL / "scripts" / f"{name}.py").read_bytes())
         for datei in DATEIEN:
             lege_ab(f"programm/{datei}", quelle.read(f"tools/{datei}"))
         lege_ab("programm/python312.zip", bibliothek.getvalue())
         # Nur die mitgelieferte Bibliothek benutzen, kein anderes Python auf dem PC
-        lege_ab("programm/python312._pth", b"python312.zip\r\n.\r\n")
-    print(f"{ZIEL} ({ZIEL.stat().st_size / 1e6:.1f} MB)")
+        lege_ab("programm/python312._pth",
+                b"python312.zip\r\n.\r\n" + (b"pakete\r\n" if liste.exists() else b""))
+        if liste.exists():
+            for datei in quelle.namelist():  # z. B. Netzwerk und Verschlüsselung, signiert
+                if datei.startswith("tools/DLLs/") and datei.endswith((".pyd", ".dll")):
+                    lege_ab(f"programm/{Path(datei).name}", quelle.read(datei))
+            with tempfile.TemporaryDirectory() as tmp:
+                lade_pakete(liste, tmp)
+                for datei in sorted(Path(tmp).rglob("*")):
+                    pfad = datei.relative_to(tmp)
+                    if datei.is_file() and pfad.parts[0] != "bin" and "tests" not in pfad.parts:
+                        lege_ab(f"programm/pakete/{pfad.as_posix()}", datei.read_bytes())
+    print(f"{zip_datei} ({zip_datei.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

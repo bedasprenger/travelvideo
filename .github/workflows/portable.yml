@@ -2,7 +2,7 @@ name: Portables Paket prüfen
 
 on:
   push:
-    paths: ["scripts/01_split.py", "tools/**", "tests/test_split.py", "download/**", ".github/workflows/portable.yml"]
+    paths: ["scripts/**", "tools/**", "tests/**", "download/**", ".github/workflows/portable.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,16 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Get-AuthenticodeSignature paket/01_split/programm/python.exe, paket/01_split/programm/python312.dll | Format-Table Status, Path
           if ((Get-AuthenticodeSignature paket/01_split/programm/python.exe).Status -ne 'Valid') { exit 1 }
+      - name: Eingechecktes Paket 02_select unter Windows testen
+        run: |
+          Expand-Archive download/02_select_portabel.zip paket
+          python tests/test_select.py "paket/02_select/02_select starten.cmd"
+      - name: Verschlüsselte Verbindung zu Google prüfen (ungültiger Schlüssel wird abgelehnt)
+        run: |
+          $antwort = paket/02_select/programm/python.exe -c "from google import genai; c = genai.Client(api_key='ungueltig'); c.files.list()" 2>&1 | Out-String
+          $antwort
+          if ($antwort -notmatch 'API key not valid') { exit 1 }
+          exit 0
       - name: Mit Microsoft Defender prüfen
         if: always()
         run: |

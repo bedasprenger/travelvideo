@@ -21,6 +21,43 @@ auf die exe, fragt das Programm nach dem Pfad.
 **Download:** [01_split_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split_portabel.zip)
 (ganz entpacken, dann `01_split starten.cmd` doppelklicken). Das Paket enthält das signierte Python der
 Python Software Foundation statt einer unsignierten exe, die Virenscanner oft fälschlich melden.
-Neu bauen: `python tools/build_portable.py`
+Neu bauen: `python tools/build_portable.py 01_split`
 
-Eine neue exe entsteht bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
+## 02_select: Die besten Clips auswählen
+
+Bewertet jeden Clip in `Vorbereitet` mit Gemini (Ästhetik, Perspektive, Motion), erkennt gleiche
+Szenen und kopiert die besten Clips nach `Szenen_Auswahl`. Jeder Reisetag bekommt gleich viel Zeit.
+Pro Tag ist ein gutes Porträt oder Selfie einer einzelnen Person gesetzt (Note mindestens 6).
+Von einem geteilten Clip kommt nur der bessere Teil hinein, außer beide haben mindestens Note 8.
+Alle Noten mit Begründung stehen danach in `Auswahl_Bewertung.csv` (Excel).
+
+Clips ohne Zeitstempel im Namen (z. B. `DJI_0001.MP4`) erhalten in `Szenen_Auswahl` das Dateidatum
+vorangestellt, damit sie in PowerDirector in der Aufnahmereihenfolge liegen.
+
+Voraussetzungen: ffmpeg wie oben, der API-Schlüssel in der Umgebungsvariable
+`GEMINI_API_KEY_TRAVELVIDEO` und nur für das Skript `pip install google-genai`.
+
+```
+python scripts\02_select.py "E:\Videoquelle" --minuten 30
+02_select.exe "E:\Videoquelle" --minuten 30
+```
+
+| Option | Bedeutung | Standard |
+|---|---|---|
+| `--minuten` | Ziellänge der Auswahl | 30 |
+| `--mindestnote` | schlechtere Clips nie wählen (1 bis 10) | 5 |
+| `--beide-teile` | beide Teile eines Clips nur ab dieser Note, 11 = nie | 8 |
+| `--modell` | z. B. `gemini-3.5-flash-lite` (günstiger) | `gemini-helium` |
+| `--neu` | gespeicherte Bewertungen ignorieren, kostet erneut | aus |
+| `--ja` | ohne Rückfrage starten | aus |
+
+Vor dem Start zeigt das Programm die geschätzten Kosten und fragt nach. Hochgeladen werden nur
+verkleinerte Kopien ohne Ton, die nach der Bewertung bei Google gelöscht werden. Bewertungen
+bleiben gespeichert: Ein neuer Lauf mit anderer Länge kostet nichts.
+
+**Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/02_select_portabel.zip)
+(ganz entpacken, dann `02_select starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 02_select`
+
+---
+
+Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
