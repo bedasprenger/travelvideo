@@ -21,7 +21,7 @@ auf die exe, fragt das Programm nach dem Pfad.
 **Download:** [01_split_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split_portabel.zip)
 (ganz entpacken, dann `01_split starten.cmd` doppelklicken). Das Paket enthält das signierte Python der
 Python Software Foundation statt einer unsignierten exe, die Virenscanner oft fälschlich melden.
-Neu bauen: `python tools/build_portable.py`
+Neu bauen: `python tools/build_portable.py 01_split`
 
 ## 02_select: Die besten Clips auswählen
 
@@ -52,7 +52,8 @@ Vor dem Start zeigt das Programm die geschätzten Kosten und fragt nach. Hochgel
 verkleinerte Kopien ohne Ton, die nach der Bewertung bei Google gelöscht werden. Bewertungen
 bleiben gespeichert: Ein neuer Lauf mit anderer Länge kostet nichts.
 
-**Download:** [02_select.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/02_select.zip)
+**Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/02_select_portabel.zip)
+(ganz entpacken, dann `02_select starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 02_select`
 
 ---
 
