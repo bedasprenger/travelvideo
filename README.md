@@ -18,8 +18,10 @@ python scripts\01_split.py "E:\Videoquelle"
 Mit `--overwrite` werden vorhandene Dateien neu erstellt. Ohne Ordnerangabe, etwa per Doppelklick
 auf die exe, fragt das Programm nach dem Pfad.
 
-**Download:** [01_split.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split.zip)
-oder [01_split.exe](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split.exe)
+**Download:** [01_split_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split_portabel.zip)
+(ganz entpacken, dann `01_split starten.cmd` doppelklicken). Das Paket enthält das signierte Python der
+Python Software Foundation statt einer unsignierten exe, die Virenscanner oft fälschlich melden.
+Neu bauen: `python tools/build_portable.py`
 
 ## 02_select: Die besten Clips auswählen
 
