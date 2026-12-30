@@ -14,7 +14,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from gemini_server import Server, starte_server
+from gemini_server import Server, lies_xlsx, starte_server
 
 SKRIPT = Path(__file__).resolve().parents[1] / "scripts" / "02_select.py"
 PROGRAMM = [str(Path(sys.argv[1]).resolve())] if len(sys.argv) > 1 else [sys.executable, str(SKRIPT)]
@@ -139,8 +139,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert video["response_format"]["schema"]["required"]
     for b in Server.dateien.values():
         assert b"mp4a" not in b, "Ton wurde mitgesendet"
-    csv = (basis / "Auswahl_Bewertung.csv").read_text("utf-8-sig")
-    assert "Hosentasche" in csv and ";=" not in csv
+    kopf, *zeilen = lies_xlsx(basis / "Auswahl_Bewertung.xlsx")
+    assert len(zeilen) == 6 and all(len(z) == len(kopf) == 13 for z in zeilen)
+    assert zeilen[0][:4] == ["20260701_100000_part1.mp4", "ja", 9.0, 9.0], zeilen[0]
+    assert "Hosentasche" in [z[11] for z in zeilen]
 
     # Zweiter Lauf mit anderer Länge: keine Anfrage, alte Kopien weichen, fremde bleiben
     (aus / "eigener_clip.mp4").write_bytes(b"von Beda")

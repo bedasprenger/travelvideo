@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from gemini_server import Server, starte_server
+from gemini_server import Server, lies_xlsx, starte_server
 
 SKRIPT = Path(__file__).resolve().parents[1] / "scripts" / "03_trim.py"
 PROGRAMM = [str(Path(sys.argv[1]).resolve())] if len(sys.argv) > 1 else [sys.executable, str(SKRIPT)]
@@ -31,7 +31,7 @@ ANTWORTEN = {"8.0": (2.0, 7.0, 4.0),      # passt
 def antwort(inhalt):
     dauer = re.search(r"dauert ([\d.]+) Sekunden", inhalt[1]["text"])[1]
     start, ende, spitze = ANTWORTEN[dauer]
-    return {"start": start, "ende": ende, "hoehepunkt": spitze, "grund": "=Test"}
+    return {"start": start, "ende": ende, "hoehepunkt": spitze, "grund": "=Test, <a> & \x01b"}
 
 
 UMGEBUNG = starte_server(antwort)
@@ -130,8 +130,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert video["processing"] == {"type": "static", "fps": 4} and video["resolution"] == "low"
     assert Server.anfragen[0]["store"] is False
     assert all(b"mp4a" not in b for b in Server.dateien.values()), "Ton wurde mitgesendet"
-    tabelle = (basis / "Zuschnitt_Stellen.csv").read_text("utf-8-sig")
-    assert "a.mp4;8,0;2,0;7,0;5,0;Test" in tabelle and ";=" not in tabelle
+    tabelle = lies_xlsx(basis / "Zuschnitt_Stellen.xlsx")
+    assert tabelle[1] == ["a.mp4", 8, 2, 7, 5, "=Test, <a> & b"], tabelle
 
     # Neuer Lauf: nur der fehlgeschlagene Clip kostet etwas, fertige bleiben unberührt
     ANTWORTEN["7.8"] = (1.0, 6.0, 3.0)

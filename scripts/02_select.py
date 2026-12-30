@@ -27,7 +27,6 @@ in der Umgebungsvariable GEMINI_API_KEY_TRAVELVIDEO.
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import os
@@ -37,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -53,7 +53,7 @@ EINGANG = "Vorbereitet"
 AUSGANG = "Szenen_Auswahl"
 # Liegen bewusst neben "Szenen_Auswahl": Dort soll Strg+A nur Clips erfassen.
 SPEICHERDATEI = "Auswahl_Bewertung.json"
-TABELLE = "Auswahl_Bewertung.csv"
+TABELLE = "Auswahl_Bewertung.xlsx"
 STANDARDORDNER = Path(r"E:\Videoquelle")
 
 STANDARD_MINUTEN = 30.0
@@ -410,21 +410,94 @@ def speichere(datei: Path, speicher: dict) -> None:
     os.replace(temp, datei)
 
 
+def schreibe_xlsx(datei: Path, zeilen: list[list], breiten: list[int]) -> None:
+    """
+    Schreibt eine Tabelle, deren erste Zeile die Überschriften enthält.
+
+    Bewusst kein CSV: LibreOffice und Excel trennen CSV je nach Einstellung verschieden, und
+    das deutsche Dezimalkomma gilt dann als Spaltengrenze. In einer xlsx-Datei sind Spalten,
+    Zahlen und Texte eindeutig; ein Text wird auch mit "=" am Anfang nie zur Formel.
+    """
+    def zelle(wert, stil: int) -> str:
+        if isinstance(wert, (int, float)):
+            # Stil 2: eine Nachkommastelle, ganze Zahlen ohne
+            return f'<c s="{2 if isinstance(wert, float) else 0}"><v>{wert}</v></c>'
+        text = re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "", str(wert))
+        text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return f'<c s="{stil}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
+
+    kopf = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    haupt = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    bezug = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    paket = "http://schemas.openxmlformats.org/package/2006"
+    typ = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+    schrift = '<sz val="11"/><name val="Calibri"/>'
+    basis_stil = 'numFmtId="0" fontId="0" fillId="0" borderId="0"'
+    inhalt = {
+        "[Content_Types].xml":
+            f'<Types xmlns="{paket}/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            f'<Override PartName="/xl/workbook.xml" ContentType="{typ}.sheet.main+xml"/>'
+            f'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="{typ}.worksheet+xml"/>'
+            f'<Override PartName="/xl/styles.xml" ContentType="{typ}.styles+xml"/></Types>',
+        "_rels/.rels":
+            f'<Relationships xmlns="{paket}/relationships"><Relationship Id="rId1" '
+            f'Type="{bezug}/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        "xl/workbook.xml":
+            f'<workbook xmlns="{haupt}" xmlns:r="{bezug}"><sheets>'
+            f'<sheet name="{datei.stem}" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        "xl/_rels/workbook.xml.rels":
+            f'<Relationships xmlns="{paket}/relationships">'
+            f'<Relationship Id="rId1" Type="{bezug}/worksheet" Target="worksheets/sheet1.xml"/>'
+            f'<Relationship Id="rId2" Type="{bezug}/styles" Target="styles.xml"/></Relationships>',
+        "xl/styles.xml":  # Stile: 0 normal, 1 fett (Überschrift), 2 Zahl mit einer Nachkommastelle
+            f'<styleSheet xmlns="{haupt}"><numFmts count="1">'
+            '<numFmt numFmtId="164" formatCode="0.0"/></numFmts>'
+            f'<fonts count="2"><font>{schrift}</font><font><b/>{schrift}</font></fonts>'
+            '<fills count="2"><fill><patternFill patternType="none"/></fill>'
+            '<fill><patternFill patternType="gray125"/></fill></fills>'
+            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            f'<cellStyleXfs count="1"><xf {basis_stil}/></cellStyleXfs><cellXfs count="3">'
+            f'<xf {basis_stil} xfId="0"/>'
+            '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+            '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+            '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/>'
+            "</cellStyles></styleSheet>",
+        "xl/worksheets/sheet1.xml":
+            f'<worksheet xmlns="{haupt}"><sheetViews><sheetView workbookViewId="0">'
+            '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+            "</sheetView></sheetViews><cols>"
+            + "".join(f'<col min="{n}" max="{n}" width="{b}" customWidth="1"/>'
+                      for n, b in enumerate(breiten, 1))
+            + "</cols><sheetData>"
+            + "".join("<row>" + "".join(zelle(w, 0 if nr else 1) for w in zeile) + "</row>"
+                      for nr, zeile in enumerate(zeilen))
+            + "</sheetData></worksheet>",
+    }
+    temp = datei.with_name(datei.name + ".tmp")
+    try:
+        with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, text in inhalt.items():
+                z.writestr(name, kopf + text)
+        os.replace(temp, datei)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def schreibe_tabelle(datei: Path, clips: list[dict], gewaehlt: set[str]) -> None:
-    """Übersicht aller Bewertungen für Excel (Semikolon, deutsches Komma)."""
-    with datei.open("w", encoding="utf-8-sig", newline="") as f:
-        tabelle = csv.writer(f, delimiter=";")
-        tabelle.writerow(["Datei", "Ausgewählt", "Note", "Ästhetik", "Perspektive", "Motion",
-                          "Art", "Szene", "Porträt", "Brauchbar", "Dauer (s)", "Motiv", "Begründung"])
-        for c in clips:
-            # Ein "=" am Anfang würde Excel als Formel ausführen
-            texte = [c[f].lstrip("=+-@ \t\r\n") for f in ("motiv", "begruendung")]
-            tabelle.writerow([
-                c["datei"].name, "ja" if c["datei"].name in gewaehlt else "nein",
-                komma(c["note"]), c["aesthetik"], c["perspektive"], c["motion"],
-                c["perspektive_art"], c["szene"] if c["brauchbar"] else "",
-                "ja" if c["portraet"] else "nein",
-                "ja" if c["brauchbar"] else "nein", komma(c["dauer"]), *texte])
+    """Übersicht aller Bewertungen für LibreOffice und Excel."""
+    zeilen = [["Datei", "Ausgewählt", "Note", "Ästhetik", "Perspektive", "Motion", "Art", "Szene",
+               "Porträt", "Brauchbar", "Dauer (s)", "Motiv", "Begründung"]]
+    for c in clips:
+        zeilen.append([
+            c["datei"].name, "ja" if c["datei"].name in gewaehlt else "nein",
+            round(c["note"], 1), c["aesthetik"], c["perspektive"], c["motion"],
+            c["perspektive_art"], c["szene"] if c["brauchbar"] else "",
+            "ja" if c["portraet"] else "nein", "ja" if c["brauchbar"] else "nein",
+            round(c["dauer"], 1), c["motiv"], c["begruendung"]])
+    schreibe_xlsx(datei, zeilen, [36, 12, 7, 10, 12, 8, 12, 8, 9, 11, 10, 60, 120])
 
 
 def uebernehme(auswahl: list[dict], eingang: Path, ausgang: Path,
@@ -642,7 +715,7 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     try:
         schreibe_tabelle(tabelle, bewertet, {c["datei"].name for c in auswahl})
     except PermissionError:
-        print(f"Hinweis: {TABELLE} ist noch in Excel offen und wurde nicht aktualisiert.")
+        print(f"Hinweis: {TABELLE} ist noch geöffnet und wurde nicht aktualisiert.")
 
     laenge = sum(c["dauer"] for c in auswahl)
     print("\n" + "=" * 46)

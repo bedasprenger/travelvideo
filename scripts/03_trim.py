@@ -24,7 +24,6 @@ Voraussetzungen wie bei 02_select.py. Diese Datei muss im selben Ordner liegen.
 from __future__ import annotations
 
 import argparse
-import csv
 import importlib.util
 import json
 import os
@@ -54,7 +53,7 @@ EINGANG = s2.AUSGANG  # "Szenen_Auswahl"
 AUSGANG = "Szenen_Zuschnitt"
 # Wie bei 02_select neben dem Ordner, damit Strg+A darin nur Clips erfasst
 SPEICHERDATEI = "Zuschnitt_Stellen.json"
-TABELLE = "Zuschnitt_Stellen.csv"
+TABELLE = "Zuschnitt_Stellen.xlsx"
 
 STANDARD_MIN = 5.0
 STANDARD_MAX = 10.0
@@ -296,15 +295,12 @@ def raeume_auf(ausgang: Path, erstellt: dict, namen: set[str]) -> None:
 
 
 def schreibe_tabelle(datei: Path, clips: list[dict]) -> None:
-    """Übersicht für Excel (Semikolon, deutsches Komma)."""
-    with datei.open("w", encoding="utf-8-sig", newline="") as f:
-        tabelle = csv.writer(f, delimiter=";")
-        tabelle.writerow(["Datei", "Dauer vorher (s)", "Start (s)", "Ende (s)",
-                          "Dauer nachher (s)", "Grund"])
-        for c in clips:
-            tabelle.writerow([c["ziel"], komma(c["dauer"]), komma(c["start"]), komma(c["ende"]),
-                              komma(c["ende"] - c["start"]),
-                              c["grund"].lstrip("=+-@ \t\r\n")])  # keine Excel-Formel
+    """Übersicht für LibreOffice und Excel."""
+    zeilen = [["Datei", "Dauer vorher (s)", "Start (s)", "Ende (s)", "Dauer nachher (s)", "Grund"]]
+    for c in clips:
+        zeilen.append([c["ziel"], *(round(float(w), 1) for w in (
+            c["dauer"], c["start"], c["ende"], c["ende"] - c["start"])), c["grund"]])
+    s2.schreibe_xlsx(datei, zeilen, [36, 17, 10, 10, 18, 140])
 
 
 def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
@@ -422,7 +418,7 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     try:
         schreibe_tabelle(basis / TABELLE, fertig)
     except PermissionError:
-        print(f"Hinweis: {TABELLE} ist noch in Excel offen und wurde nicht aktualisiert.")
+        print(f"Hinweis: {TABELLE} ist noch geöffnet und wurde nicht aktualisiert.")
 
     alt_laenge = sum(c["dauer"] for c in fertig)
     neu_laenge = sum(c["ende"] - c["start"] for c in fertig)

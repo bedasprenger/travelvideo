@@ -29,7 +29,7 @@ Bewertet jeden Clip in `Vorbereitet` mit Gemini (Ästhetik, Perspektive, Motion)
 Szenen und kopiert die besten Clips nach `Szenen_Auswahl`. Jeder Reisetag bekommt gleich viel Zeit.
 Pro Tag ist ein gutes Porträt oder Selfie einer einzelnen Person gesetzt (Note mindestens 6).
 Von einem geteilten Clip kommt nur der bessere Teil hinein, außer beide haben mindestens Note 8.
-Alle Noten mit Begründung stehen danach in `Auswahl_Bewertung.csv` (Excel).
+Alle Noten mit Begründung stehen danach in `Auswahl_Bewertung.xlsx` (LibreOffice oder Excel).
 
 Clips ohne Zeitstempel im Namen (z. B. `DJI_0001.MP4`) erhalten in `Szenen_Auswahl` das Dateidatum
 vorangestellt, damit sie in PowerDirector in der Aufnahmereihenfolge liegen.
@@ -55,7 +55,7 @@ Vor dem Start zeigt das Programm die geschätzten Kosten und fragt nach. Hochgel
 verkleinerte Kopien ohne Ton, die nach der Bewertung bei Google gelöscht werden. Bewertungen
 bleiben gespeichert: Ein neuer Lauf mit anderer Länge kostet nichts.
 
-**Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/02_select_portabel.zip)
+**Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-8htx6i/download/02_select_portabel.zip)
 (ganz entpacken, dann `02_select starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 02_select`
 
 ## 03_trim: Auf die beste Stelle zuschneiden
@@ -64,7 +64,7 @@ Gemini sucht in jedem Clip aus `Szenen_Auswahl` die beste Stelle (5 bis 10 Sekun
 schneidet eine Kopie bildgenau darauf zu und legt sie in `Szenen_Zuschnitt` ab. Dafür wird neu kodiert
 (H.264, CRF 17, Originalauflösung und originale Bildzeiten). `Szenen_Auswahl` bleibt unverändert.
 Clips, die schon kurz genug sind, werden unverändert kopiert. Die Stellen mit Begründung stehen in
-`Zuschnitt_Stellen.csv`.
+`Zuschnitt_Stellen.xlsx`.
 
 ```
 python scripts\03_trim.py "E:\Videoquelle" --anzahl 5

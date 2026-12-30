@@ -3,6 +3,8 @@ import itertools
 import json
 import os
 import threading
+import xml.etree.ElementTree as ET
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -78,3 +80,12 @@ def starte_server(antwort):
     return {**os.environ, "GEMINI_API_KEY_TRAVELVIDEO": "test", "PYTHONUTF8": "1",
             "GOOGLE_GEMINI_BASE_URL": f"http://127.0.0.1:{server.server_port}",
             "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+
+
+def lies_xlsx(datei):
+    """Liest die Tabelle eines Programms als Liste von Zeilen."""
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    blatt = ET.fromstring(zipfile.ZipFile(datei).read("xl/worksheets/sheet1.xml"))
+    assert not list(blatt.iter(ns + "f")), "Formel in der Tabelle"
+    return [[float(c.find(ns + "v").text) if c.find(ns + "v") is not None
+             else c.find(f"{ns}is/{ns}t").text or "" for c in zeile] for zeile in blatt.iter(ns + "row")]
