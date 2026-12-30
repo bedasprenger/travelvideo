@@ -10,7 +10,8 @@ besten nach "Szenen_Auswahl". Originale und vorbereitete Clips werden nur gelese
   2. Eine kurze Textanfrage fasst Clips derselben Szene zusammen (Abwechslung).
   3. Die Auswahl selbst läuft lokal: jeder Reisetag bekommt gleich viel Zeit,
      weitere Clips derselben Szene verlieren Punkte, und hin und wieder ist ein
-     gutes Porträt oder Selfie einer einzelnen Person gesetzt.
+     gutes Porträt oder Selfie einer einzelnen Person gesetzt. Von einem geteilten
+     Clip kommt nur der bessere Teil hinein, außer beide sind hervorragend.
 
 Aufruf:
   python 02_select.py "E:\\Videoquelle"
@@ -65,6 +66,9 @@ ABZUG_PERSPEKTIVE = 1.0  # zusätzlich, wenn auch die Perspektive dieselbe ist
 # eines gesetzt (bei langen Tagen eines je 2 Minuten), sofern die Note reicht.
 PORTRAET_ABSTAND = 120.0
 PORTRAET_MINDESTNOTE = 6.0
+# Von einem geteilten Clip kommt nur der bessere Teil in den Film. Ausnahme: Beide Teile
+# sind für sich hervorragend, haben also mindestens diese Note (--beide-teile).
+BEIDE_TEILE_AB = 8.0
 
 BILDER_PRO_SEKUNDE = 4   # Gemini nimmt sonst 1 Bild/s, zu wenig, um Wackeln zu sehen
 TOKEN_PRO_BILD = 66      # bei Auflösung "low", nur für die Kostenschätzung
@@ -316,6 +320,21 @@ def tagesbudgets(vorrat: dict, ziel: float) -> dict:
         budgets[tag] = min(vorrat[tag], rest / (len(vorrat) - i))
         rest -= budgets[tag]
     return budgets
+
+
+def ohne_zweite_teile(clips: list[dict], beide_ab: float) -> list[dict]:
+    """Behält von _part1 und _part2 nur den besseren, außer beide erreichen beide_ab."""
+    gruppen = defaultdict(list)
+    for clip in clips:
+        gruppen[re.sub(r"_part[12]$", "", clip["datei"].stem, flags=re.I)].append(clip)
+    behalten = []
+    for gruppe in gruppen.values():
+        if len(gruppe) > 1 and min(c["note"] for c in gruppe) < beide_ab:
+            # Ein gutes Porträt geht vor: Es ist im Film ohnehin seltener.
+            gruppe = [max(gruppe, key=lambda c: (
+                c["portraet"] and c["note"] >= PORTRAET_MINDESTNOTE, c["note"]))]
+        behalten += gruppe
+    return behalten
 
 
 def setze_portraets(clips: list[dict], budgets: dict, ziel: float) -> list[dict]:
@@ -611,7 +630,8 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
         raise Abbruch("Kein brauchbarer Clip bewertet, deshalb keine Auswahl erstellt.")
     bestimme_szenen(gemini_holen, brauchbar, args.modell, speicher, speicherdatei)
 
-    kandidaten = [c for c in brauchbar if c["note"] >= args.mindestnote]
+    gut = [c for c in brauchbar if c["note"] >= args.mindestnote]
+    kandidaten = ohne_zweite_teile(gut, args.beide_teile)
     ziel = args.minuten * 60
     auswahl = waehle_aus(kandidaten, ziel)
     ausgang = basis / AUSGANG
@@ -630,8 +650,10 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     print("=" * 46)
     print(f"Bewertete Clips:      {len(bewertet)} von {len(dateien)}")
     print(f"Unbrauchbar:          {len(bewertet) - len(brauchbar)}")
-    print(f"Unter Mindestnote:    {len(brauchbar) - len(kandidaten)} "
+    print(f"Unter Mindestnote:    {len(brauchbar) - len(gut)} "
           f"(Grenze {komma(args.mindestnote)})")
+    print(f"Zweite Teile:         {len(gut) - len(kandidaten)} weggelassen "
+          f"(beide nur ab Note {komma(args.beide_teile)})")
     print(f"Ausgewählt:           {len(auswahl)} Clips, {zeit(laenge)} (h:mm:ss)")
     print(f"  davon Porträts:     {sum(c['portraet'] for c in auswahl)} "
           f"von {sum(c['portraet'] for c in kandidaten)} möglichen")
@@ -646,7 +668,8 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
         print(f"  {tag:%d.%m.%Y}: {anzahl} Clips, {zeit(sekunden)}")
     if laenge < ziel - 30:
         print(f"\nHinweis: Das Ziel von {komma(args.minuten)} Minuten wurde nicht erreicht. Es gibt "
-              "nicht genug Clips über der Mindestnote (senken mit --mindestnote).")
+              "nicht genug passende Clips. Mehr Auswahl geben --mindestnote und --beide-teile "
+              "mit tieferen Werten.")
     if fehler:
         print("\nHinweis: Clips mit Fehler fehlen in der Auswahl. Ein neuer Start "
               "bewertet nur diese noch einmal.")
@@ -662,6 +685,9 @@ def main() -> int:
     parser.add_argument("--minuten", type=zahl, help="Ziellänge (Standard: 30)")
     parser.add_argument("--mindestnote", type=zahl, default=STANDARD_MINDESTNOTE,
                         help="schlechtere Clips nie wählen, 1 bis 10 (Standard: 5)")
+    parser.add_argument("--beide-teile", type=zahl, default=BEIDE_TEILE_AB, metavar="NOTE",
+                        help="beide Teile eines geteilten Clips nur, wenn jeder mindestens "
+                             "diese Note hat; 11 = nie (Standard: 8)")
     parser.add_argument("--modell", default=STANDARDMODELL,
                         help=f"Standard: {STANDARDMODELL}, günstiger: gemini-3.5-flash-lite")
     parser.add_argument("--neu", action="store_true",

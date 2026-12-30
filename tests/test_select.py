@@ -149,6 +149,19 @@ def pruefe_portraets():
     schwach = [c for c in clips if not c["portraet"] or c["note"] < 6]
     assert not any(c["portraet"] for c in m.waehle_aus(schwach, 120))
 
+    # Geteilte Clips: nur der bessere Teil, beide nur wenn beide hervorragend sind
+    def teile(note1, note2, portraet1=False):
+        paar = [clip(1, 1, note1, 1, portraet1), clip(2, 1, note2, 2)]
+        for i, c in enumerate(paar, 1):
+            c["datei"] = Path(f"DJI_0001_part{i}.mp4")
+        return [c["note"] for c in m.ohne_zweite_teile(paar + [clip(3, 1, 5.0, 3)], 8.0)]
+
+    assert teile(6.0, 7.0) == [7.0, 5.0]
+    assert teile(9.0, 7.9) == [9.0, 5.0]
+    assert teile(8.0, 9.0) == [8.0, 9.0, 5.0]
+    assert teile(6.3, 7.0, portraet1=True) == [6.3, 5.0]
+    assert teile(5.3, 7.0, portraet1=True) == [7.0, 5.0]
+
 
 pruefe_portraets()
 with tempfile.TemporaryDirectory() as tmp:
