@@ -18,4 +18,7 @@ python scripts\01_split.py "E:\Videoquelle"
 Mit `--overwrite` werden vorhandene Dateien neu erstellt. Ohne Ordnerangabe, etwa per Doppelklick
 auf die exe, fragt das Programm nach dem Pfad.
 
-Die exe entsteht bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
+**Download:** [01_split.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split.zip)
+oder [01_split.exe](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-09juny/download/01_split.exe)
+
+Eine neue exe entsteht bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
