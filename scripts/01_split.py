@@ -73,6 +73,23 @@ def lies_dauer(ffprobe: str, datei: Path) -> float:
         raise ClipFehler("Dauer konnte nicht gelesen werden") from None
 
 
+def zaehle_bilder(ffprobe: str, datei: Path) -> int | None:
+    """Anzahl der Bilder laut Datei-Index (schnell, liest nicht das ganze Video)."""
+    ausgabe = starte([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                      "stream=nb_frames", "-of", "default=noprint_wrappers=1:nokey=1", str(datei)])
+    wert = ausgabe.strip()
+    return int(wert) if wert.isdigit() else None
+
+
+def hat_doppelte_bilder(ffprobe: str, clip: Path, teile: list[Path]) -> bool:
+    """True, wenn die Teile zusammen mehr Bilder haben als das Original."""
+    try:
+        original, *anzahl = [zaehle_bilder(ffprobe, d) for d in (clip, *teile)]
+    except ClipFehler:
+        return False
+    return original is not None and None not in anzahl and sum(anzahl) > original
+
+
 def finde_schnitt(ffprobe: str, datei: Path, dauer: float) -> tuple[float, float, float]:
     """
     Sucht den Keyframe, der der Clip-Mitte am nächsten liegt.
@@ -83,7 +100,9 @@ def finde_schnitt(ffprobe: str, datei: Path, dauer: float) -> tuple[float, float
     Die drei Werte unterscheiden sich nur bei Videos mit B-Frames.
     """
     daten = json.loads(starte([
-        ffprobe, "-v", "error", "-select_streams", "v:0",
+        # noparse: nur Keyframes aus der Sync-Tabelle der Datei. Der Parser meldet bei
+        # Drohnen-Clips (DJI) weitere, die -ss nicht anspringt -> doppelte Bilder.
+        ffprobe, "-v", "error", "-fflags", "noparse", "-select_streams", "v:0",
         "-show_entries", "packet=pts_time,dts_time,flags:stream=has_b_frames:format=start_time",
         "-of", "json", str(datei)]))
     # -ss und -t zählen ab dem Dateianfang, der nicht immer bei 0 liegt
@@ -204,6 +223,9 @@ def verarbeite(quellordner: Path, overwrite: bool, ffmpeg: str, ffprobe: str) ->
             vergeben |= namen
 
             offen = [z for z in ziele if overwrite or not z.exists()]
+            erneuern = teilen and not offen and hat_doppelte_bilder(ffprobe, clip, ziele)
+            if erneuern:  # Teile aus der ersten Programmversion (siehe finde_schnitt)
+                offen = ziele
             if not offen:
                 uebersprungen += 1
                 meldung = "bereits vorhanden, übersprungen"
@@ -213,8 +235,11 @@ def verarbeite(quellordner: Path, overwrite: bool, ffmpeg: str, ffprobe: str) ->
                     schneide(ffmpeg, clip, ziele[0], laenge=ende1)
                 if ziele[1] in offen:
                     schneide(ffmpeg, clip, ziele[1], start=start2)
+                if hat_doppelte_bilder(ffprobe, clip, ziele):
+                    raise ClipFehler("Teile enthalten doppelte Bilder, bitte prüfen")
                 geteilt += 1
-                meldung = (f"{komma(dauer)} s, geteilt in "
+                wort = "neu geteilt (hatte doppelte Bilder)" if erneuern else "geteilt"
+                meldung = (f"{komma(dauer)} s, {wort} in "
                            f"{komma(mitte)} s + {komma(dauer - mitte)} s")
             else:
                 kopiere(clip, ziele[0])

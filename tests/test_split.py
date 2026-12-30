@@ -5,6 +5,7 @@ Prüft 01_split.py (oder die fertige exe) mit künstlichen VFR-Clips.
   python tests/test_split.py dist/01_split.exe    -> testet die exe
 """
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,21 @@ def erzeuge(datei, dauer, bframes=0):
     roh.unlink()
 
 
+def erzeuge_drohne(datei, dauer):
+    """H.264-Clip wie von einer DJI-Drohne: jede Sekunde ein Keyframe im Videostrom,
+    aber nur jeder vierte steht in der Sync-Tabelle (stss) der MP4."""
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r=30:d={dauer}",
+        "-f", "lavfi", "-i", f"sine=440:r=48000:d={dauer}", "-c:v", "libx264", "-preset", "ultrafast",
+        "-g", "30", "-keyint_min", "30", "-sc_threshold", "0", "-c:a", "aac", str(datei)], check=True)
+    daten = bytearray(datei.read_bytes())
+    pos = daten.index(b"stss") + 8  # hinter Name und Version/Flags
+    anzahl = struct.unpack_from(">I", daten, pos)[0]
+    behalten = struct.unpack_from(f">{anzahl}I", daten, pos + 4)[::4]
+    struct.pack_into(f">I{len(behalten)}I", daten, pos, len(behalten), *behalten)
+    datei.write_bytes(daten)
+
+
 def info(datei):
     return json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-show_packets", "-show_data_hash", "md5", "-show_streams",
@@ -41,7 +57,7 @@ def pakete(i, art):
     return [(p["data_hash"], float(p["pts_time"])) for p in i["packets"] if p["codec_type"] == art]
 
 
-def pruefe_teile(original, teil1, teil2):
+def pruefe_teile(original, teil1, teil2, handy=True):
     o, a, b = info(original), info(teil1), info(teil2)
     # Bild: kein Paket fehlt, keines doppelt, gleiche Reihenfolge
     ov = pakete(o, "video")
@@ -52,6 +68,8 @@ def pruefe_teile(original, teil1, teil2):
         # Jedes Paket ist um denselben Betrag verschoben: VFR-Abstände und Ton-Sync exakt
         diffs = [t - otimes[art][h] for art in ("video", "audio") for h, t in pakete(teil, art)]
         assert max(diffs) - min(diffs) < 0.001, f"Versatz {max(diffs) - min(diffs)}"
+        if not handy:
+            continue
         v = next(s for s in teil["streams"] if s["codec_type"] == "video")
         assert v["codec_tag_string"] == "hvc1"
         assert any(abs(d.get("rotation", 0)) == 90 for d in v["side_data_list"])
@@ -74,6 +92,8 @@ with tempfile.TemporaryDirectory() as tmp:
     erzeuge(lang, 29.3)
     erzeuge(bfr, 20.7, bframes=3)
     erzeuge(kurz, 8)
+    drohne = ordner / "DJI_0025.MP4"
+    erzeuge_drohne(drohne, 23)
     (ordner / "20260701_100400.jpg").write_bytes(b"foto")
     vorher = {p.name: p.read_bytes() for p in ordner.iterdir()}
     ziel = ordner / "Vorbereitet"
@@ -81,17 +101,26 @@ with tempfile.TemporaryDirectory() as tmp:
     starte(ordner)
     assert sorted(p.name for p in ziel.iterdir()) == [
         "20260701_100000_part1.mp4", "20260701_100000_part2.mp4",
-        "20260701_100100_part1.mp4", "20260701_100100_part2.mp4", "20260701_100200.MP4"]
+        "20260701_100100_part1.mp4", "20260701_100100_part2.mp4", "20260701_100200.MP4",
+        "DJI_0025_part1.mp4", "DJI_0025_part2.mp4"]
     for clip in (lang, bfr):
         pruefe_teile(clip, *(ziel / f"{clip.stem}_part{i}.mp4" for i in (1, 2)))
+    drohnenteile = [ziel / f"DJI_0025_part{i}.mp4" for i in (1, 2)]
+    pruefe_teile(drohne, *drohnenteile, handy=False)
     assert (ziel / kurz.name).read_bytes() == kurz.read_bytes()
     assert vorher == {p.name: p.read_bytes() for p in ordner.iterdir() if p.is_file()}
 
     # Zweiter Lauf überspringt alles, --overwrite ersetzt, defekte Datei wird gemeldet
     marke = ziel / kurz.name
     marke.write_bytes(lang.read_bytes())
-    starte(ordner)
+    # Teil 2 mit doppelten Bildern, wie ihn die erste Version erzeugt hat
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "8", "-i", str(drohne),
+                    "-c", "copy", str(drohnenteile[1])], check=True)
+    text = starte(ordner)
+    assert "neu geteilt" in text
     assert marke.read_bytes() == lang.read_bytes()
+    pruefe_teile(drohne, *drohnenteile, handy=False)
+    assert "neu geteilt" not in starte(ordner)
     starte(ordner, "--overwrite")
     assert marke.read_bytes() == kurz.read_bytes()
     defekt.write_bytes(b"kaputt")
