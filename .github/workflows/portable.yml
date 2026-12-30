@@ -1,0 +1,43 @@
+name: Portables Paket prüfen
+
+on:
+  push:
+    paths: ["scripts/01_split.py", "tools/**", "tests/test_split.py", "download/**", ".github/workflows/portable.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: choco install ffmpeg -y --no-progress
+      - name: Eingechecktes Paket unter Windows testen
+        run: |
+          Expand-Archive download/01_split_portabel.zip paket
+          python tests/test_split.py "paket/01_split/01_split starten.cmd"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-AuthenticodeSignature paket/01_split/programm/python.exe, paket/01_split/programm/python312.dll | Format-Table Status, Path
+          if ((Get-AuthenticodeSignature paket/01_split/programm/python.exe).Status -ne 'Valid') { exit 1 }
+      - name: Mit Microsoft Defender prüfen
+        if: always()
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue
+          Start-Service WinDefend -ErrorAction SilentlyContinue
+          & $mp -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+          $funde = 0
+          foreach ($datei in Get-ChildItem download -File) {
+            "=== $($datei.Name)"
+            & $mp -Scan -ScanType 3 -File $datei.FullName -DisableRemediation
+            if ($LASTEXITCODE) { $funde++ }
+          }
+          exit $funde

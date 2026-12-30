@@ -2,7 +2,7 @@
 Prüft 01_split.py (oder die fertige exe) mit künstlichen VFR-Clips.
 
   python tests/test_split.py                      -> testet das Skript
-  python tests/test_split.py dist/01_split.exe    -> testet die exe
+  python tests/test_split.py dist/01_split.exe    -> testet die exe (oder eine .cmd)
 """
 import json
 import struct
@@ -63,10 +63,13 @@ def pruefe_teile(original, teil1, teil2, handy=True):
     ov = pakete(o, "video")
     assert [h for h, _ in ov] == [h for h, _ in pakete(a, "video") + pakete(b, "video")]
     otimes = {art: dict(pakete(o, art)) for art in ("video", "audio")}
+    hashes = [h for art in ("video", "audio") for h, _ in pakete(o, art)]
     assert set(otimes["audio"]) == {h for h, _ in pakete(a, "audio") + pakete(b, "audio")}
     for teil in (a, b):
         # Jedes Paket ist um denselben Betrag verschoben: VFR-Abstände und Ton-Sync exakt
-        diffs = [t - otimes[art][h] for art in ("video", "audio") for h, t in pakete(teil, art)]
+        # (inhaltsgleiche Pakete, z. B. Stille, sind nicht zuzuordnen und bleiben außen vor)
+        diffs = [t - otimes[art][h] for art in ("video", "audio") for h, t in pakete(teil, art)
+                 if hashes.count(h) == 1]
         assert max(diffs) - min(diffs) < 0.001, f"Versatz {max(diffs) - min(diffs)}"
         if not handy:
             continue
