@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -175,6 +176,18 @@ with tempfile.TemporaryDirectory() as tmp:
     # Zu wenig Material: Hinweis; Mindestnote schließt den Parkplatz aus
     assert "nicht erreicht" in starte(basis, code=1)
     assert "20260701_120000.mp4" not in {p.name for p in aus.iterdir()}
+    # Ohne Zeitstempel im Namen (Drohne): Dateidatum voranstellen, damit die Reihenfolge stimmt
+    basis2 = Path(tmp) / "Drohne"
+    (basis2 / "Vorbereitet").mkdir(parents=True)
+    for name, tag in (("DJI_0001.MP4", 11), ("DJI_0804.MP4", 5)):
+        erzeuge(basis2 / "Vorbereitet" / name, 40, 2)
+        t = datetime(2019, 10, tag, 12).timestamp()
+        os.utime(basis2 / "Vorbereitet" / name, (t, t))
+    starte(basis2, "--ja")
+    drohne = sorted(p.name for p in (basis2 / "Szenen_Auswahl").iterdir())
+    assert drohne == ["20191005_120000_DJI_0804.MP4", "20191011_120000_DJI_0001.MP4"], drohne
+    starte(basis2, "--minuten", "0.04")
+    assert len(list((basis2 / "Szenen_Auswahl").iterdir())) == 1
     assert vorher == {p.name: p.read_bytes() for p in ein.iterdir()}, "Vorbereitet wurde verändert"
 
 print("Alle Prüfungen bestanden.")

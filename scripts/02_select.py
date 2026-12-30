@@ -64,6 +64,7 @@ BILDER_PRO_SEKUNDE = 4   # Gemini nimmt sonst 1 Bild/s, zu wenig, um Wackeln zu 
 TOKEN_PRO_BILD = 66      # bei Auflösung "low", nur für die Kostenschätzung
 GLEICHZEITIG = 4
 
+ZEITSTEMPEL = r"(?<!\d)(\d{8}_\d{6})(?!\d)"  # YYYYMMDD_HHMMSS
 PERSPEKTIVEN = ["Totale", "Detail", "Bewegt", "Augenhöhe"]
 
 AUFTRAG_CLIP = """Du bist Cutter eines Reisefilms und bewertest einen einzelnen Clip,
@@ -272,13 +273,24 @@ def deute_fehler(e: Exception) -> Exception:
 
 def aufnahmezeit(datei: Path) -> datetime:
     """Zeitstempel YYYYMMDD_HHMMSS aus dem Namen, sonst das Dateidatum."""
-    treffer = re.search(r"(?<!\d)(\d{8}_\d{6})(?!\d)", datei.name)
+    treffer = re.search(ZEITSTEMPEL, datei.name)
     if treffer:
         try:
             return datetime.strptime(treffer[1], "%Y%m%d_%H%M%S")
         except ValueError:
             pass
     return datetime.fromtimestamp(datei.stat().st_mtime)
+
+
+def zielname(datei: Path) -> str:
+    """
+    Name in "Szenen_Auswahl". Fehlt der Zeitstempel im Namen (z. B. DJI_0001.MP4), wird er
+    vorangestellt. Sonst käme in PowerDirector DJI_0001 vor DJI_0804, auch wenn die Drohne
+    nach DJI_0999 wieder bei 0001 zu zählen begann.
+    """
+    if re.search(ZEITSTEMPEL, datei.name):
+        return datei.name
+    return f"{aufnahmezeit(datei):%Y%m%d_%H%M%S}_{datei.name}"
 
 
 def gesamtnote(bewertung: dict) -> float:
@@ -369,19 +381,20 @@ def uebernehme(auswahl: list[dict], eingang: Path, ausgang: Path,
     dessen Vorlage noch gleich groß vorhanden ist. Rückgabe: eigene Kopien.
     """
     ausgang.mkdir(exist_ok=True)
-    namen = {c["datei"].name for c in auswahl}
+    namen = {zielname(c["datei"]) for c in auswahl}
+    vorlagen = {zielname(p): p for p in eingang.iterdir() if p.is_file()}
     eigene = set()
     for name in set(frueher) - namen:
-        kopie, vorlage = ausgang / name, eingang / name
+        kopie, vorlage = ausgang / name, vorlagen.get(name)
         if kopie.is_file():
-            if vorlage.is_file() and vorlage.stat().st_size == kopie.stat().st_size:
+            if vorlage and vorlage.stat().st_size == kopie.stat().st_size:
                 kopie.unlink()
             else:
                 eigene.add(name)
                 print(f"Hinweis: {name} gehört nicht mehr zur Auswahl, wurde aber "
                       "nicht gelöscht, weil die Vorlage fehlt oder anders ist.")
     for clip in auswahl:
-        quelle, ziel = clip["datei"], ausgang / clip["datei"].name
+        quelle, ziel = clip["datei"], ausgang / zielname(clip["datei"])
         if ziel.exists():
             if ziel.stat().st_size == quelle.stat().st_size:
                 eigene |= {ziel.name} & set(frueher)

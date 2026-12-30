@@ -27,6 +27,9 @@ Bewertet jeden Clip in `Vorbereitet` mit Gemini (Ästhetik, Perspektive, Motion)
 Szenen und kopiert die besten Clips nach `Szenen_Auswahl`. Jeder Reisetag bekommt gleich viel Zeit.
 Alle Noten mit Begründung stehen danach in `Auswahl_Bewertung.csv` (Excel).
 
+Clips ohne Zeitstempel im Namen (z. B. `DJI_0001.MP4`) erhalten in `Szenen_Auswahl` das Dateidatum
+vorangestellt, damit sie in PowerDirector in der Aufnahmereihenfolge liegen.
+
 Voraussetzungen: ffmpeg wie oben, der API-Schlüssel in der Umgebungsvariable
 `GEMINI_API_KEY_TRAVELVIDEO` und nur für das Skript `pip install google-genai`.
 
