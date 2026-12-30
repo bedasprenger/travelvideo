@@ -27,6 +27,7 @@ Neu bauen: `python tools/build_portable.py 01_split`
 
 Bewertet jeden Clip in `Vorbereitet` mit Gemini (Ästhetik, Perspektive, Motion), erkennt gleiche
 Szenen und kopiert die besten Clips nach `Szenen_Auswahl`. Jeder Reisetag bekommt gleich viel Zeit.
+Pro Tag ist ein gutes Porträt oder Selfie einer einzelnen Person gesetzt (Note mindestens 6).
 Alle Noten mit Begründung stehen danach in `Auswahl_Bewertung.csv` (Excel).
 
 Clips ohne Zeitstempel im Namen (z. B. `DJI_0001.MP4`) erhalten in `Szenen_Auswahl` das Dateidatum

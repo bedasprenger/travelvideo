@@ -9,7 +9,8 @@ besten nach "Szenen_Auswahl". Originale und vorbereitete Clips werden nur gelese
      Ästhetik, Perspektive, Motion. Die Kopie bei Google wird danach gelöscht.
   2. Eine kurze Textanfrage fasst Clips derselben Szene zusammen (Abwechslung).
   3. Die Auswahl selbst läuft lokal: jeder Reisetag bekommt gleich viel Zeit,
-     und weitere Clips derselben Szene verlieren Punkte.
+     weitere Clips derselben Szene verlieren Punkte, und hin und wieder ist ein
+     gutes Porträt oder Selfie einer einzelnen Person gesetzt.
 
 Aufruf:
   python 02_select.py "E:\\Videoquelle"
@@ -60,6 +61,11 @@ GEWICHTE = {"aesthetik": 0.45, "motion": 0.35, "perspektive": 0.20}
 ABZUG_SZENE = 1.5        # pro schon gewähltem Clip derselben Szene
 ABZUG_PERSPEKTIVE = 1.0  # zusätzlich, wenn auch die Perspektive dieselbe ist
 
+# Porträts sind dem Film wichtiger, als ihre Note vermuten lässt. Deshalb ist pro Reisetag
+# eines gesetzt (bei langen Tagen eines je 2 Minuten), sofern die Note reicht.
+PORTRAET_ABSTAND = 120.0
+PORTRAET_MINDESTNOTE = 6.0
+
 BILDER_PRO_SEKUNDE = 4   # Gemini nimmt sonst 1 Bild/s, zu wenig, um Wackeln zu sehen
 TOKEN_PRO_BILD = 66      # bei Auflösung "low", nur für die Kostenschätzung
 GLEICHZEITIG = 4
@@ -76,6 +82,10 @@ und nutze die ganze Skala; ein durchschnittlicher Urlaubsclip bekommt 5.
 - motion: Ruhige, fließende Kamera oder gutes stehendes Bild = hoch; Wackeln, Reißschwenks = tief
 - perspektive_art: Totale (weiter Blick), Detail (Nahaufnahme), Bewegt (Kamera fährt, geht
   oder schwenkt), Augenhöhe (normale Sicht auf Personen oder Objekte)
+- portraet: true, wenn genau eine Person das Hauptmotiv im Vordergrund ist und den Clip prägt,
+  z. B. ein Selfie oder jemand, der für die Kamera posiert, auch vor einer Sehenswürdigkeit.
+  Die Person ist etwa ab Hüfte oder näher zu sehen und füllt mindestens die halbe Bildhöhe.
+  Sonst false, auch bei Gruppen, zufälligen Passanten und Personen in der Ferne
 - brauchbar: false nur bei klarem Ausschuss, z. B. Aufnahme in der Hosentasche, Finger vor der
   Linse, fast schwarz, durchgehend unscharf oder heftig verwackelt
 - motiv: Ort und Hauptmotiv in höchstens 12 deutschen Wörtern, so konkret, dass sich Clips
@@ -89,12 +99,13 @@ SCHEMA_CLIP = {
         "perspektive": {"type": "integer", "minimum": 1, "maximum": 10},
         "motion": {"type": "integer", "minimum": 1, "maximum": 10},
         "perspektive_art": {"type": "string", "enum": PERSPEKTIVEN},
+        "portraet": {"type": "boolean"},
         "brauchbar": {"type": "boolean"},
         "motiv": {"type": "string"},
         "begruendung": {"type": "string"},
     },
     "required": ["aesthetik", "perspektive", "motion", "perspektive_art",
-                 "brauchbar", "motiv", "begruendung"],
+                 "portraet", "brauchbar", "motiv", "begruendung"],
 }
 
 AUFTRAG_SZENEN = """Unten steht die zeitlich geordnete Clip-Liste einer Reise:
@@ -234,7 +245,8 @@ class Gemini:
         try:
             for feld in GEWICHTE:
                 daten[feld] = min(10, max(1, int(daten[feld])))
-            if daten["perspektive_art"] not in PERSPEKTIVEN or type(daten["brauchbar"]) is not bool:
+            if (daten["perspektive_art"] not in PERSPEKTIVEN
+                    or type(daten["brauchbar"]) is not bool or type(daten["portraet"]) is not bool):
                 raise ValueError
             return {feld: daten[feld] for feld in SCHEMA_CLIP["properties"]}
         except (KeyError, TypeError, ValueError):
@@ -306,6 +318,21 @@ def tagesbudgets(vorrat: dict, ziel: float) -> dict:
     return budgets
 
 
+def setze_portraets(clips: list[dict], budgets: dict, ziel: float) -> list[dict]:
+    """Beste Porträts, die vorab gesetzt sind: höchstens eines pro Szene, verteilt auf die Tage."""
+    gesetzt, szenen, pro_tag = [], set(), defaultdict(int)
+    kandidaten = [c for c in clips if c["portraet"] and c["note"] >= PORTRAET_MINDESTNOTE]
+    for clip in sorted(kandidaten, key=lambda c: -c["note"]):
+        tag = clip["zeit"].date()
+        if (len(gesetzt) < round(ziel / 60) and clip["szene"] not in szenen
+                and pro_tag[tag] < max(1, round(budgets[tag] / PORTRAET_ABSTAND))
+                and clip["dauer"] / 2 <= budgets[tag]):
+            gesetzt.append(clip)
+            szenen.add(clip["szene"])
+            pro_tag[tag] += 1
+    return gesetzt
+
+
 def waehle_aus(clips: list[dict], ziel: float) -> list[dict]:
     """Wählt pro Tag die besten Clips und bevorzugt dabei noch nicht gezeigte Szenen."""
     tage = defaultdict(list)
@@ -314,24 +341,31 @@ def waehle_aus(clips: list[dict], ziel: float) -> list[dict]:
     budgets = tagesbudgets({t: sum(c["dauer"] for c in cs) for t, cs in tage.items()}, ziel)
 
     auswahl = []
+    gesetzt = setze_portraets(clips, budgets, ziel)
     uebertrag = 0.0  # Rundungsrest eines Tages, damit die Gesamtlänge stimmt
     szenen, blickwinkel = defaultdict(int), defaultdict(int)
+
+    def nimm(clip: dict) -> float:
+        auswahl.append(clip)
+        szenen[clip["szene"]] += 1
+        blickwinkel[clip["szene"], clip["perspektive_art"]] += 1
+        return clip["dauer"]
+
+    def punkte(c: dict) -> float:
+        return (c["note"] - ABZUG_SZENE * szenen[c["szene"]]
+                - ABZUG_PERSPEKTIVE * blickwinkel[c["szene"], c["perspektive_art"]])
+
+    for clip in gesetzt:
+        budgets[clip["zeit"].date()] -= nimm(clip)
     for tag in sorted(tage):
-        offen, rest = list(tage[tag]), budgets[tag] + uebertrag
-
-        def punkte(c):
-            return (c["note"] - ABZUG_SZENE * szenen[c["szene"]]
-                    - ABZUG_PERSPEKTIVE * blickwinkel[c["szene"], c["perspektive_art"]])
-
+        offen = [c for c in tage[tag] if c not in gesetzt]
+        rest = budgets[tag] + uebertrag
         while offen:
             bester = max(offen, key=punkte)
             if bester["dauer"] / 2 > rest:
                 break
             offen.remove(bester)
-            auswahl.append(bester)
-            rest -= bester["dauer"]
-            szenen[bester["szene"]] += 1
-            blickwinkel[bester["szene"], bester["perspektive_art"]] += 1
+            rest -= nimm(bester)
         uebertrag = rest
     return sorted(auswahl, key=lambda c: (c["zeit"], c["datei"].name.lower()))
 
@@ -362,7 +396,7 @@ def schreibe_tabelle(datei: Path, clips: list[dict], gewaehlt: set[str]) -> None
     with datei.open("w", encoding="utf-8-sig", newline="") as f:
         tabelle = csv.writer(f, delimiter=";")
         tabelle.writerow(["Datei", "Ausgewählt", "Note", "Ästhetik", "Perspektive", "Motion",
-                          "Art", "Szene", "Brauchbar", "Dauer (s)", "Motiv", "Begründung"])
+                          "Art", "Szene", "Porträt", "Brauchbar", "Dauer (s)", "Motiv", "Begründung"])
         for c in clips:
             # Ein "=" am Anfang würde Excel als Formel ausführen
             texte = [c[f].lstrip("=+-@ \t\r\n") for f in ("motiv", "begruendung")]
@@ -370,6 +404,7 @@ def schreibe_tabelle(datei: Path, clips: list[dict], gewaehlt: set[str]) -> None
                 c["datei"].name, "ja" if c["datei"].name in gewaehlt else "nein",
                 komma(c["note"]), c["aesthetik"], c["perspektive"], c["motion"],
                 c["perspektive_art"], c["szene"] if c["brauchbar"] else "",
+                "ja" if c["portraet"] else "nein",
                 "ja" if c["brauchbar"] else "nein", komma(c["dauer"]), *texte])
 
 
@@ -528,8 +563,13 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     speicherdatei = basis / SPEICHERDATEI
     speicher = lade_speicher(speicherdatei)
     bewertungen = speicher["bewertungen"]
-    offen = [c for c in clips if args.neu
-             or bewertungen.get(c["kennung"], {}).get("modell") != args.modell]
+
+    def gueltig(clip: dict) -> bool:
+        """Bewertung vom gewählten Modell und mit allen heutigen Merkmalen vorhanden?"""
+        b = bewertungen.get(clip["kennung"], {})
+        return b.get("modell") == args.modell and b.keys() >= SCHEMA_CLIP["properties"].keys()
+
+    offen = [c for c in clips if args.neu or not gueltig(c)]
     material = sum(c["dauer"] for c in clips)
     print(f"{len(clips)} Clips gefunden ({zeit(material)}), davon neu zu bewerten: {len(offen)}")
 
@@ -563,8 +603,8 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     # Nur Clips mit einer Bewertung des gewählten Modells, damit Noten vergleichbar sind
     bewertet = []
     for c in clips:
-        b = bewertungen.get(c["kennung"])
-        if b and b["modell"] == args.modell:
+        if gueltig(c):
+            b = bewertungen[c["kennung"]]
             bewertet.append({**c, **b, "note": gesamtnote(b), "szene": 0})
     brauchbar = [c for c in bewertet if c["brauchbar"]]
     if not brauchbar:
@@ -593,6 +633,8 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     print(f"Unter Mindestnote:    {len(brauchbar) - len(kandidaten)} "
           f"(Grenze {komma(args.mindestnote)})")
     print(f"Ausgewählt:           {len(auswahl)} Clips, {zeit(laenge)} (h:mm:ss)")
+    print(f"  davon Porträts:     {sum(c['portraet'] for c in auswahl)} "
+          f"von {sum(c['portraet'] for c in kandidaten)} möglichen")
     print(f"Fehler:               {fehler}")
     if gemini:
         print(f"Kosten dieses Laufs:  {gemini.kosten()}")

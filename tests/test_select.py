@@ -5,6 +5,7 @@ Es wird kein echter Schlüssel gebraucht und nichts ins Internet gesendet.
   python tests/test_select.py                       -> testet das Skript
   python tests/test_select.py dist/02_select.exe    -> testet die exe
 """
+import importlib.util
 import itertools
 import json
 import os
@@ -87,7 +88,8 @@ class Server(BaseHTTPRequestHandler):
                     input=Server.dateien[teil["uri"].split("x/")[1]], capture_output=True).stdout[0]
                 note, motiv, ok = NOTEN[min(NOTEN, key=lambda g: abs(g - grau))]
                 a = {"aesthetik": note, "perspektive": note, "motion": note, "motiv": motiv,
-                     "perspektive_art": "Augenhöhe", "brauchbar": ok, "begruendung": "=Test"}
+                     "perspektive_art": "Augenhöhe", "portraet": motiv == "Strand",
+                     "brauchbar": ok, "begruendung": "=Test"}
             else:
                 zeilen = [z.split(" | ") for z in teil["text"].splitlines() if z.count(" | ") == 3
                           and z[0].isdigit()]
@@ -127,6 +129,28 @@ def starte(*args, code=0, umgebung=UMGEBUNG):
     return text
 
 
+def pruefe_portraets():
+    """Auswahlregel direkt prüfen: Porträts kommen vor, aber nur hin und wieder."""
+    spec = importlib.util.spec_from_file_location("select02", SKRIPT)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+
+    def clip(nr, tag, note, szene, portraet=False):
+        return {"datei": Path(f"{nr}.mp4"), "zeit": datetime(2019, 10, tag, 8, nr), "dauer": 8.0,
+                "note": note, "szene": szene, "perspektive_art": "Totale", "portraet": portraet}
+
+    # Tag 1: zwei gute Porträts derselben Szene, Tag 2: gutes und schwaches Porträt
+    clips = [clip(n, t, 8.0, 100 * t + n) for t in (1, 2) for n in range(20)]
+    clips += [clip(30, 1, 6.3, 1, True), clip(31, 1, 6.1, 1, True),
+              clip(32, 2, 6.5, 2, True), clip(33, 2, 5.5, 3, True)]
+    auswahl = m.waehle_aus(clips, 120)
+    assert [c["note"] for c in auswahl if c["portraet"]] == [6.3, 6.5]
+    assert abs(sum(c["dauer"] for c in auswahl) - 120) <= 8
+    schwach = [c for c in clips if not c["portraet"] or c["note"] < 6]
+    assert not any(c["portraet"] for c in m.waehle_aus(schwach, 120))
+
+
+pruefe_portraets()
 with tempfile.TemporaryDirectory() as tmp:
     basis = Path(tmp) / "Urlaub Zürich"
     ein, aus = basis / "Vorbereitet", basis / "Szenen_Auswahl"
@@ -173,6 +197,15 @@ with tempfile.TemporaryDirectory() as tmp:
     starte(ein, "--minuten", "0.1", code=1)
     assert len(Server.anfragen) == 7
     assert {p.name for p in aus.iterdir()} == {"20260701_100000_part1.mp4", "eigener_clip.mp4"}
+    # Bewertungen einer älteren Version ohne Porträt-Merkmal werden automatisch ergänzt
+    speicher = basis / "Auswahl_Bewertung.json"
+    alt = json.loads(speicher.read_text("utf-8"))
+    for name, b in alt["bewertungen"].items():
+        if "part1" in name:
+            del b["portraet"]
+    speicher.write_text(json.dumps(alt), "utf-8")
+    starte(basis, "--minuten", "0.1", "--ja", code=1)
+    assert len(Server.anfragen) == 8
     # Zu wenig Material: Hinweis; Mindestnote schließt den Parkplatz aus
     assert "nicht erreicht" in starte(basis, code=1)
     assert "20260701_120000.mp4" not in {p.name for p in aus.iterdir()}
