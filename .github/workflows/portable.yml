@@ -32,7 +32,7 @@ jobs:
           python tests/test_select.py "paket/02_select/02_select starten.cmd"
       - name: Verschlüsselte Verbindung zu Google prüfen (ungültiger Schlüssel wird abgelehnt)
         run: |
-          $antwort = paket/02_select/programm/python.exe -c "from google import genai; genai.Client(api_key='ungueltig').files.list()" 2>&1 | Out-String
+          $antwort = paket/02_select/programm/python.exe -c "from google import genai; c = genai.Client(api_key='ungueltig'); c.files.list()" 2>&1 | Out-String
           $antwort
           if ($antwort -notmatch 'API key not valid') { exit 1 }
           exit 0
