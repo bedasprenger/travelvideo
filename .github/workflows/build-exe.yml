@@ -18,14 +18,24 @@ jobs:
         with:
           python-version: "3.13"
       - run: choco install ffmpeg -y --no-progress
-      - run: pip install pyinstaller
+      - run: pip install pyinstaller google-genai
       - name: Skript testen
-        run: python tests/test_split.py
+        run: |
+          python tests/test_split.py
+          python tests/test_select.py
       - run: pyinstaller --onefile --console --name 01_split scripts/01_split.py
+      - run: pyinstaller --onefile --console --name 02_select --exclude-module google.genai.tests scripts/02_select.py
       - name: exe testen
-        run: python tests/test_split.py dist/01_split.exe
+        run: |
+          python tests/test_split.py dist/01_split.exe
+          python tests/test_select.py dist/02_select.exe
       - uses: actions/upload-artifact@v4
         with:
           name: 01_split-windows
           path: dist/01_split.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 02_select-windows
+          path: dist/02_select.exe
           if-no-files-found: error
