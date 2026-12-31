@@ -82,6 +82,28 @@ Der Film wird durch den Zuschnitt kürzer. Am Ende nennt das Programm die Ziell�
 **Download:** [03_trim_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-8htx6i/download/03_trim_portabel.zip)
 (ganz entpacken, dann `03_trim starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 03_trim`
 
+## 04_route: Reiseroute ermitteln
+
+Bestimmt aus den Originalen im Quellordner, wann ihr wo wart, und schreibt `Route.json` (für die
+nächsten Programme) und `Route.xlsx` (zum Ansehen). Zeiten stehen in Ortszeit, unsichere Orte sind
+markiert. GPS aus Fotos und Videos geht vor. Fehlt es, erkennt Gemini die Orte an den Motiven aus
+`02_select` und an höchstens 120 kleinen Standbildern. Koordinaten werden nie gesendet, nur der Name
+des nächsten Ortes; er kommt aus der mitgelieferten Ortsliste (GeoNames, CC BY 4.0).
+
+```
+python scripts\04_route.py "E:\Videoquelle" --hinweis "Rundreise Portugal ab Lissabon"
+```
+
+| Option | Bedeutung | Standard |
+|---|---|---|
+| `--hinweis` | was du über die Reise weißt, auch Korrekturen | leer |
+| `--modell`, `--neu`, `--ja` | wie bei 02_select | |
+
+`Route.json` enthält private Aufenthaltsorte und gehört nicht ins Repository.
+
+**Download:** [04_route_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/04_route_portabel.zip)
+(ganz entpacken, dann `04_route starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 04_route`
+
 ---
 
 Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
