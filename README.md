@@ -104,6 +104,14 @@ python scripts\04_route.py "E:\Videoquelle" --hinweis "Rundreise Portugal ab Lis
 **Download:** [04_route_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/04_route_portabel.zip)
 (ganz entpacken, dann `04_route starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 04_route`
 
+## stimmprobe: Hörmuster für den Kommentar
+
+Spricht denselben kurzen Text mit Männerstimmen auf Zürichdeutsch, Berndeutsch und Hochdeutsch
+(`gemini-3.8-flash-tts`, wenige Rappen), und legt die WAV-Dateien in `Stimmproben` ab.
+
+**Download:** [stimmprobe_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/stimmprobe_portabel.zip)
+(ganz entpacken, dann `stimmprobe starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py stimmprobe`
+
 ---
 
 Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.

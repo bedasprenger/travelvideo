@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class Server(BaseHTTPRequestHandler):
     dateien, anfragen, geloescht, fehlercode = {}, [], [], None
     zaehler = itertools.count()
+    stimmen = []  # Einträge des Stimmenkatalogs
     antwort = None  # Funktion des Tests: Inhalt der Anfrage -> Antwort als dict
     protocol_version = "HTTP/1.1"
 
@@ -41,6 +42,9 @@ class Server(BaseHTTPRequestHandler):
         return {"name": name, "uri": f"https://x/{name}", "mimeType": "video/mp4", "state": state}
 
     def do_GET(self):
+        if "/voices" in self.path:
+            self.antworte({"voices": Server.stimmen})
+            return
         self.antworte(self.datei("files/" + self.path.split("files/")[1].split("?")[0], "ACTIVE"))
 
     def do_DELETE(self):
@@ -65,11 +69,12 @@ class Server(BaseHTTPRequestHandler):
             anfrage = json.loads(inhalt)
             Server.anfragen.append(anfrage)
             a = type(self).antwort(anfrage["input"][0]["content"])  # so verpackt das SDK die Eingabe
+            inhalt = ({"type": "audio", "mime_type": "audio/wav", "data": a} if isinstance(a, str)
+                      else {"type": "text", "text": json.dumps(a)})
             self.antworte({"id": "", "object": "interaction", "status": "completed",
                            "model": anfrage["model"],
                            "usage": {"total_input_tokens": 1000000, "total_output_tokens": 0},
-                           "steps": [{"type": "model_output", "content": [
-                               {"type": "text", "text": json.dumps(a)}]}]})
+                           "steps": [{"type": "model_output", "content": [inhalt]}]})
 
 
 def starte_server(antwort):

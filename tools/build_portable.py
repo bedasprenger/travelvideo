@@ -10,6 +10,7 @@ eine mit PyInstaller gebaute exe wird dagegen gern als verdächtig gemeldet.
   python tools/build_portable.py 02_select
   python tools/build_portable.py 03_trim
   python tools/build_portable.py 04_route
+  python tools/build_portable.py stimmprobe
 """
 import argparse
 import hashlib
@@ -49,16 +50,20 @@ Einmalig noetig ist ffmpeg. Im Terminal eingeben: winget install Gyan.FFmpeg
 TITEL = {"01_split": "01_split: Clips verlustfrei teilen",
          "02_select": "02_select: Die besten Clips mit Gemini auswaehlen",
          "03_trim": "03_trim: Ausgewaehlte Clips auf die beste Stelle zuschneiden",
-         "04_route": "04_route: Reiseroute aus den Aufnahmen ermitteln"}
+         "04_route": "04_route: Reiseroute aus den Aufnahmen ermitteln",
+         "stimmprobe": "stimmprobe: Hoermuster fuer den Kommentar erzeugen"}
 SCHLUESSEL = ("Der Gemini-Schluessel muss in der Umgebungsvariable "
               "GEMINI_API_KEY_TRAVELVIDEO stehen.\n")
 ZUSATZ = {"02_select": SCHLUESSEL,
           "03_trim": SCHLUESSEL + "Vorher muss 02_select ganz durchgelaufen sein.\n",
           "04_route": SCHLUESSEL + "Am besten erst nach 02_select starten, dann sind die Orte "
-                      "genauer.\nOrtsliste: GeoNames (geonames.org), CC BY 4.0.\n"}
+                      "genauer.\nOrtsliste: GeoNames (geonames.org), CC BY 4.0.\n",
+          "stimmprobe": SCHLUESSEL + "Die Hoermuster liegen danach im Ordner Stimmproben.\n"}
 # Benutzte Dateien aus scripts/, die ins Paket gehören
-WEITERE = {"03_trim": ["02_select.py"], "04_route": ["02_select.py", "orte.csv.gz"]}
-PAKETLISTE = {"03_trim": "02_select", "04_route": "02_select"}  # gleiche Pakete, also dieselbe Liste
+WEITERE = {"03_trim": ["02_select.py"], "04_route": ["02_select.py", "orte.csv.gz"],
+           "stimmprobe": ["02_select.py"]}
+PAKETLISTE = {"03_trim": "02_select", "04_route": "02_select",
+              "stimmprobe": "02_select"}  # gleiche Pakete, also dieselbe Liste
 
 
 def lade_pakete(liste: Path, ziel: str) -> None:
