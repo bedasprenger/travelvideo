@@ -30,6 +30,22 @@ jobs:
         run: |
           Expand-Archive download/02_select_portabel.zip paket
           python tests/test_select.py "paket/02_select/02_select starten.cmd"
+      - name: Eingechecktes Paket 03_trim unter Windows testen
+        run: |
+          Expand-Archive download/03_trim_portabel.zip paket
+          python tests/test_trim.py "paket/03_trim/03_trim starten.cmd"
+      - name: Eingechecktes Paket 04_route unter Windows testen
+        run: |
+          Expand-Archive download/04_route_portabel.zip paket
+          python tests/test_route.py "paket/04_route/04_route starten.cmd"
+      - name: Eingechecktes Paket stimmprobe unter Windows testen
+        run: |
+          Expand-Archive download/stimmprobe_portabel.zip paket
+          python tests/test_stimmprobe.py "paket/stimmprobe/stimmprobe starten.cmd"
+      - name: Eingechecktes Paket 05_kommentar unter Windows testen
+        run: |
+          Expand-Archive download/05_kommentar_portabel.zip paket
+          python tests/test_kommentar.py "paket/05_kommentar/05_kommentar starten.cmd"
       - name: Verschlüsselte Verbindung zu Google prüfen (ungültiger Schlüssel wird abgelehnt)
         run: |
           $antwort = paket/02_select/programm/python.exe -c "from google import genai; c = genai.Client(api_key='ungueltig'); c.files.list()" 2>&1 | Out-String

@@ -8,6 +8,10 @@ eine mit PyInstaller gebaute exe wird dagegen gern als verdächtig gemeldet.
 
   python tools/build_portable.py 01_split
   python tools/build_portable.py 02_select
+  python tools/build_portable.py 03_trim
+  python tools/build_portable.py 04_route
+  python tools/build_portable.py stimmprobe
+  python tools/build_portable.py 05_kommentar
 """
 import argparse
 import hashlib
@@ -45,9 +49,26 @@ Einmalig noetig ist ffmpeg. Im Terminal eingeben: winget install Gyan.FFmpeg
 """
 
 TITEL = {"01_split": "01_split: Clips verlustfrei teilen",
-         "02_select": "02_select: Die besten Clips mit Gemini auswaehlen"}
-ZUSATZ = {"02_select": "Der Gemini-Schluessel muss in der Umgebungsvariable "
-                       "GEMINI_API_KEY_TRAVELVIDEO stehen.\n"}
+         "02_select": "02_select: Die besten Clips mit Gemini auswaehlen",
+         "03_trim": "03_trim: Ausgewaehlte Clips auf die beste Stelle zuschneiden",
+         "04_route": "04_route: Reiseroute aus den Aufnahmen ermitteln",
+         "05_kommentar": "05_kommentar: Kommentar sprechen und als Tonspur speichern",
+         "stimmprobe": "stimmprobe: Hoermuster fuer den Kommentar erzeugen"}
+SCHLUESSEL = ("Der Gemini-Schluessel muss in der Umgebungsvariable "
+              "GEMINI_API_KEY_TRAVELVIDEO stehen.\n")
+ZUSATZ = {"02_select": SCHLUESSEL,
+          "03_trim": SCHLUESSEL + "Vorher muss 02_select ganz durchgelaufen sein.\n",
+          "04_route": SCHLUESSEL + "Am besten erst nach 02_select starten, dann sind die Orte "
+                      "genauer.\nOrtsliste: GeoNames (geonames.org), CC BY 4.0.\n",
+          "05_kommentar": SCHLUESSEL + "Den Text (Kommentar.txt) sucht das Programm im Quellordner, "
+                          "neben dem Programm\nund in Downloads; die neueste Datei gilt.\n"
+                          "Ergebnis: Kommentar.wav im Quellordner, genau so lang wie der Film.\n",
+          "stimmprobe": SCHLUESSEL + "Die Hoermuster liegen danach im Ordner Stimmproben.\n"}
+# Benutzte Dateien aus scripts/, die ins Paket gehören
+WEITERE = {"03_trim": ["02_select.py"], "04_route": ["02_select.py", "orte.csv.gz"],
+           "stimmprobe": ["02_select.py"], "05_kommentar": ["02_select.py", "stimmprobe.py"]}
+PAKETLISTE = {"03_trim": "02_select", "04_route": "02_select",
+              "stimmprobe": "02_select", "05_kommentar": "02_select"}  # gleiche Pakete, also dieselbe Liste
 
 
 def lade_pakete(liste: Path, ziel: str) -> None:
@@ -62,7 +83,7 @@ def hauptteil() -> None:
     parser = argparse.ArgumentParser(description="Baut ein portables Windows-Paket.")
     parser.add_argument("name", choices=TITEL)
     name = parser.parse_args().name
-    liste = WURZEL / "tools" / f"{name}_pakete.txt"
+    liste = WURZEL / "tools" / f"{PAKETLISTE.get(name, name)}_pakete.txt"
     zip_datei = WURZEL / "download" / f"{name}_portabel.zip"
 
     with urllib.request.urlopen(URL) as antwort:
@@ -89,7 +110,8 @@ def hauptteil() -> None:
 
         lege_ab(f"{name} starten.cmd", text(START))
         lege_ab("LIESMICH.txt", text(LIESMICH + ZUSATZ.get(name, "")))
-        lege_ab(f"programm/{name}.py", (WURZEL / "scripts" / f"{name}.py").read_bytes())
+        for skript in (f"{name}.py", *WEITERE.get(name, [])):
+            lege_ab(f"programm/{skript}", (WURZEL / "scripts" / skript).read_bytes())
         for datei in DATEIEN:
             lege_ab(f"programm/{datei}", quelle.read(f"tools/{datei}"))
         lege_ab("programm/python312.zip", bibliothek.getvalue())

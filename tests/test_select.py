@@ -6,16 +6,15 @@ Es wird kein echter Schlüssel gebraucht und nichts ins Internet gesendet.
   python tests/test_select.py dist/02_select.exe    -> testet die exe
 """
 import importlib.util
-import itertools
 import json
 import os
 import subprocess
 import sys
 import tempfile
-import threading
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from gemini_server import Server, lies_xlsx, starte_server
 
 SKRIPT = Path(__file__).resolve().parents[1] / "scripts" / "02_select.py"
 PROGRAMM = [str(Path(sys.argv[1]).resolve())] if len(sys.argv) > 1 else [sys.executable, str(SKRIPT)]
@@ -25,81 +24,23 @@ NOTEN = {40: (9, "Hafen", True), 80: (8, "Hafen", True), 120: (7, "Markt", True)
          160: (2, "Parkplatz", True), 200: (9, "Hosentasche", False), 230: (6, "Strand", True)}
 
 
-class Server(BaseHTTPRequestHandler):
-    dateien, anfragen, geloescht, fehlercode = {}, [], [], None
-    zaehler = itertools.count()
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *a):
-        pass
-
-    def antworte(self, daten, code=200, **kopf):
-        text = json.dumps(daten).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(text)))
-        for k, v in kopf.items():
-            self.send_header(k.replace("_", "-"), v)
-        self.end_headers()
-        self.wfile.write(text)
-
-    def koerper(self):
-        if "chunked" in self.headers.get("Transfer-Encoding", ""):
-            teile = b""
-            while n := int(self.rfile.readline(), 16):
-                teile += self.rfile.read(n)
-                self.rfile.readline()
-            self.rfile.readline()
-            return teile
-        return self.rfile.read(int(self.headers.get("Content-Length", 0)))
-
-    def datei(self, name, state):
-        return {"name": name, "uri": f"https://x/{name}", "mimeType": "video/mp4", "state": state}
-
-    def do_GET(self):
-        self.antworte(self.datei("files/" + self.path.split("files/")[1].split("?")[0], "ACTIVE"))
-
-    def do_DELETE(self):
-        Server.geloescht.append(self.path)
-        self.antworte({})
-
-    def do_POST(self):
-        inhalt = self.koerper()
-        if Server.fehlercode:
-            self.antworte({"error": {"code": Server.fehlercode, "message": "API key not valid.",
-                                     "status": "X"}}, Server.fehlercode)
-        elif self.path.startswith("/hoch/"):
-            name = "files/" + self.path.split("/")[2]
-            Server.dateien[name] = inhalt
-            self.antworte({"file": self.datei(name, "PROCESSING")}, X_Goog_Upload_Status="final")
-        elif "/upload/" in self.path:
-            nr = f"d{next(Server.zaehler)}"
-            self.antworte({}, X_Goog_Upload_URL=f"http://{self.headers['Host']}/hoch/{nr}",
-                          X_Goog_Upload_Status="active")
-        else:
-            assert "interactions" in self.path, self.path
-            anfrage = json.loads(inhalt)
-            Server.anfragen.append(anfrage)
-            teil = anfrage["input"][0]["content"][0]  # so verpackt das SDK die Eingabe
-            if teil["type"] == "video":
-                grau = subprocess.run(
-                    ["ffmpeg", "-v", "error", "-f", "mp4", "-i", "pipe:0", "-frames:v", "1", "-vf",
-                     "scale=1:1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"],
-                    input=Server.dateien[teil["uri"].split("x/")[1]], capture_output=True).stdout[0]
-                note, motiv, ok = NOTEN[min(NOTEN, key=lambda g: abs(g - grau))]
-                a = {"aesthetik": note, "perspektive": note, "motion": note, "motiv": motiv,
-                     "perspektive_art": "Augenhöhe", "portraet": motiv == "Strand",
-                     "brauchbar": ok, "begruendung": "=Test"}
-            else:
-                zeilen = [z.split(" | ") for z in teil["text"].splitlines() if z.count(" | ") == 3
-                          and z[0].isdigit()]
-                motive = sorted({z[3] for z in zeilen})
-                a = {"clips": [{"nr": int(z[0]), "szene": motive.index(z[3]) + 1} for z in zeilen]}
-            self.antworte({"id": "", "object": "interaction", "status": "completed",
-                           "model": anfrage["model"],
-                           "usage": {"total_input_tokens": 1000000, "total_output_tokens": 0},
-                           "steps": [{"type": "model_output", "content": [
-                               {"type": "text", "text": json.dumps(a)}]}]})
+def antwort(inhalt):
+    teil = inhalt[0]
+    if teil["type"] == "video":
+        grau = subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "mp4", "-i", "pipe:0", "-frames:v", "1", "-vf",
+             "scale=1:1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"],
+            input=Server.dateien[teil["uri"].split("x/")[1]], capture_output=True).stdout[0]
+        note, motiv, ok = NOTEN[min(NOTEN, key=lambda g: abs(g - grau))]
+        a = {"aesthetik": note, "perspektive": note, "motion": note, "motiv": motiv,
+             "perspektive_art": "Augenhöhe", "portraet": motiv == "Strand",
+             "brauchbar": ok, "begruendung": "=Test"}
+    else:
+        zeilen = [z.split(" | ") for z in teil["text"].splitlines() if z.count(" | ") == 3
+                  and z[0].isdigit()]
+        motive = sorted({z[3] for z in zeilen})
+        a = {"clips": [{"nr": int(z[0]), "szene": motive.index(z[3]) + 1} for z in zeilen]}
+    return a
 
 
 def erzeuge(datei, grau, dauer):
@@ -109,11 +50,7 @@ def erzeuge(datei, grau, dauer):
                     "-c:v", "libx264", "-preset", "ultrafast", str(datei)], check=True)
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-UMGEBUNG = {**os.environ, "GEMINI_API_KEY_TRAVELVIDEO": "test", "PYTHONUTF8": "1",
-            "GOOGLE_GEMINI_BASE_URL": f"http://127.0.0.1:{server.server_port}",
-            "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+UMGEBUNG = starte_server(antwort)
 
 
 def starte(*args, code=0, umgebung=UMGEBUNG):
@@ -202,8 +139,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert video["response_format"]["schema"]["required"]
     for b in Server.dateien.values():
         assert b"mp4a" not in b, "Ton wurde mitgesendet"
-    csv = (basis / "Auswahl_Bewertung.csv").read_text("utf-8-sig")
-    assert "Hosentasche" in csv and ";=" not in csv
+    kopf, *zeilen = lies_xlsx(basis / "Auswahl_Bewertung.xlsx")
+    assert len(zeilen) == 6 and all(len(z) == len(kopf) == 13 for z in zeilen)
+    assert zeilen[0][:4] == ["20260701_100000_part1.mp4", "ja", 9.0, 9.0], zeilen[0]
+    assert "Hosentasche" in [z[11] for z in zeilen]
 
     # Zweiter Lauf mit anderer Länge: keine Anfrage, alte Kopien weichen, fremde bleiben
     (aus / "eigener_clip.mp4").write_bytes(b"von Beda")

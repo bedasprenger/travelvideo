@@ -2,3 +2,8 @@ __pycache__/
 build/
 dist/
 *.spec
+Route.json
+Route.xlsx
+Kommentar*.txt
+Kommentar*.wav
+Kommentar_*
