@@ -136,6 +136,24 @@ In PowerDirector die Clips lückenlos aneinanderreihen und `Kommentar.wav` bei 0
 **Download:** [05_kommentar_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/05_kommentar_portabel.zip)
 (ganz entpacken, dann `05_kommentar starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 05_kommentar`
 
+## 06_titel: Durchsichtige Titelspur
+
+Schreibt `Titelspur\Titelspur.mov` (PNG mit Alphakanal, von PowerDirector 365 als "MOV (alpha PNG)"
+unterstützt), bildgenau so lang wie alle Clips aus `Szenen_Zuschnitt`: Haupttitel und Schluss in der
+Mitte, Ortsnamen unten, das Datum klein rechts unten. Orte erscheinen dort, wo der Kommentar schweigt
+(`Kommentar_Zeiten.xlsx` von 05_kommentar).
+
+```
+python scripts\06_titel.py "E:\Videoquelle"
+```
+
+Texte und Zeiten stehen in `Titelspur\Titel.txt`; die Datei erklärt ihr Format selbst. Fehlt sie, schlägt
+das Programm sie aus `Route.json` (04_route) vor. In PowerDirector die Datei bei 0:00 auf eine eigene
+Videospur über dem Film legen. Schrift: EB Garamond (SIL Open Font License).
+
+**Download:** [06_titel_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-rsmf7x/download/06_titel_portabel.zip)
+(ganz entpacken, dann `06_titel starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 06_titel`
+
 ---
 
 Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
