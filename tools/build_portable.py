@@ -62,7 +62,8 @@ ZUSATZ = {"02_select": SCHLUESSEL,
                       "genauer.\nOrtsliste: GeoNames (geonames.org), CC BY 4.0.\n",
           "05_kommentar": SCHLUESSEL + "Den Text (Kommentar.txt) sucht das Programm im Quellordner, "
                           "neben dem Programm\nund in Downloads; die neueste Datei gilt.\n"
-                          "Ergebnis: Kommentar.wav im Quellordner, genau so lang wie der Film.\n",
+                          "Ergebnis: Kommentar.wav im Quellordner, genau so lang wie der Film.\n"
+                          "Fehlt ffmpeg, bietet das Programm an, es selbst zu holen.\n",
           "stimmprobe": SCHLUESSEL + "Die Hoermuster liegen danach im Ordner Stimmproben.\n"}
 # Benutzte Dateien aus scripts/, die ins Paket gehören
 WEITERE = {"03_trim": ["02_select.py"], "04_route": ["02_select.py", "orte.csv.gz"],

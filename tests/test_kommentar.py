@@ -32,6 +32,9 @@ def antwort(inhalt):
 
 
 UMGEBUNG = starte_server(antwort)
+NUR_EIGENES = bool(os.environ.get("TEST_NUR_EIGENES_FFMPEG"))  # ffmpeg liegt neben dem Programm
+if NUR_EIGENES:
+    UMGEBUNG.update({k: os.environ["SystemRoot"] + r"\System32" for k in UMGEBUNG if k.upper() == "PATH"})
 
 
 def starte(ordner, *optionen, code=0):
@@ -95,7 +98,7 @@ with tempfile.TemporaryDirectory() as tmp:
     lokal = Path(tmp) / "AppData"
     bin = lokal / "Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_x/ffmpeg-9.1-full_build/bin"
     bin.mkdir(parents=True)
-    for name in ("ffmpeg", "ffprobe"):
+    for name in () if NUR_EIGENES else ("ffmpeg", "ffprobe"):
         if os.name == "nt":  # im PATH liegt bei Chocolatey nur ein Verweis
             echt = next(Path(os.environ["ProgramData"], "chocolatey/lib").rglob(f"{name}.exe"))
             shutil.copy(echt, bin)
