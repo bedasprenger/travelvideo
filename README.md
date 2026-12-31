@@ -112,6 +112,30 @@ Spricht denselben kurzen Text mit Männerstimmen auf Zürichdeutsch, Berndeutsch
 **Download:** [stimmprobe_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/stimmprobe_portabel.zip)
 (ganz entpacken, dann `stimmprobe starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py stimmprobe`
 
+## 05_kommentar: Kommentar als Tonspur
+
+Lässt jeden Satz aus `Kommentar.txt` mit Gemini sprechen (Schweizer Männerstimme, Zürichdeutsch) und
+schreibt `Kommentar.wav`, genau so lang wie alle Clips aus `Szenen_Zuschnitt` zusammen. Zu lange Sätze
+werden höchstens um 20 % gerafft; was dann noch nicht passt, nennt das Programm. Gesprochene Sätze
+liegen in `Kommentar_Teile`, eine Textänderung kostet daher nur den geänderten Satz.
+
+```
+python scripts\05_kommentar.py "E:\Videoquelle"
+```
+
+Format der Textdatei, eine Zeile pro Satz: `1:20.0 | 1:34.0 | Text` (Beginn, spätestens fertig, Text).
+
+| Option | Bedeutung | Standard |
+|---|---|---|
+| `--text` | Textdatei | neueste `Kommentar*.txt` im Quellordner, neben dem Programm oder in Downloads |
+| `--stimme` | andere Gemini-Stimme | Schweizer Männerstimme aus dem Katalog |
+| `--neu`, `--ja` | alles neu sprechen, ohne Rückfrage starten | |
+
+In PowerDirector die Clips lückenlos aneinanderreihen und `Kommentar.wav` bei 0:00 einfügen.
+
+**Download:** [05_kommentar_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/05_kommentar_portabel.zip)
+(ganz entpacken, dann `05_kommentar starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 05_kommentar`
+
 ---
 
 Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
