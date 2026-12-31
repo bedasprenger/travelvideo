@@ -12,6 +12,7 @@ class Server(BaseHTTPRequestHandler):
     dateien, anfragen, geloescht, fehlercode = {}, [], [], None
     zaehler = itertools.count()
     stimmen = []  # Einträge des Stimmenkatalogs
+    modelle = ["gemini-3.8-flash-tts"]  # Sprachmodelle; wie bei Google nur unter v1beta
     antwort = None  # Funktion des Tests: Inhalt der Anfrage -> Antwort als dict
     protocol_version = "HTTP/1.1"
 
@@ -41,7 +42,17 @@ class Server(BaseHTTPRequestHandler):
     def datei(self, name, state):
         return {"name": name, "uri": f"https://x/{name}", "mimeType": "video/mp4", "state": state}
 
+    def fehlt(self):
+        self.antworte({"error": {"code": 404, "message": "Model not found.", "status": "X"}}, 404)
+
     def do_GET(self):
+        if "/voices" in self.path and "/v1beta/" not in self.path:
+            self.fehlt()
+            return
+        if self.path.split("?")[0].endswith("/models"):
+            self.antworte({"models": [{"name": f"models/{m}"} for m in
+                                      ["gemini-helium", *Server.modelle]]})
+            return
         if "/voices" in self.path:
             self.antworte({"voices": Server.stimmen})
             return
@@ -67,6 +78,10 @@ class Server(BaseHTTPRequestHandler):
         else:
             assert "interactions" in self.path, self.path
             anfrage = json.loads(inhalt)
+            if "tts" in anfrage["model"] and ("/v1beta/" not in self.path
+                                              or anfrage["model"] not in Server.modelle):
+                self.fehlt()
+                return
             Server.anfragen.append(anfrage)
             a = type(self).antwort(anfrage["input"][0]["content"])  # so verpackt das SDK die Eingabe
             inhalt = ({"type": "audio", "mime_type": "audio/wav", "data": a} if isinstance(a, str)

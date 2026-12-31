@@ -44,6 +44,11 @@ with tempfile.TemporaryDirectory() as tmp:
     Server.stimmen = [{"id": "ch_1", "gender": "male"}]
     assert "im Katalog: ch_1" in starte(ziel)
     assert (ziel / "5_Zuerichdeutsch_Schweizer_Stimme.wav").exists()
+    Server.modelle = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"]
+    assert "(Modell: gemini-3.1-flash-tts-preview)" in starte(ziel)
+    assert "Zürcher" in Server.anfragen[-1]["input"][0]["content"][0]["text"]
+    Server.modelle = []
+    assert "Modell nicht gefunden" in starte(ziel, 2)
     Server.fehlercode = 400
     assert "lehnt den Schlüssel" in starte(ziel, 2)
 print("Alle Prüfungen bestanden.")

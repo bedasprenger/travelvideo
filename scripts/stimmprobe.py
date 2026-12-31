@@ -21,6 +21,7 @@ import base64
 import importlib.util
 import io
 import os
+import re
 import sys
 import wave
 from pathlib import Path
@@ -60,12 +61,34 @@ PROBEN = [("Zuerichdeutsch_Stimme_A", ZUERICH, "Charon", STIL_ZH),
           ("Hochdeutsch_Stimme_A", HOCHDEUTSCH, "Charon", STIL)]
 
 
-def sprich(client, text: str, stimme: str, stil: str) -> bytes:
+def neuer_client(schluessel: str):
+    """Die Sprachmodelle gibt es nur unter v1beta; das SDK 3.x fragt von sich aus v1 (404)."""
+    from google import genai
+    from google.genai import types
+    return genai.Client(api_key=schluessel, http_options=types.HttpOptions(
+        api_version="v1beta", timeout=300_000,
+        retry_options=types.HttpRetryOptions(attempts=5, initial_delay=2)))
+
+
+def andere_modelle(client) -> list[str]:
+    """Alle Sprachmodelle, die dieser Schlüssel sieht: neueste zuerst, Lite-Versionen danach."""
+    namen = {(m.name or "").removeprefix("models/") for m in client.models.list()}
+    def rang(name):
+        version = re.search(r"(\d+)\.(\d+)", name)
+        return ([-int(z) for z in version.groups()] if version else [0, 0]), "lite" in name, name
+    return sorted((n for n in namen if "tts" in n and n != MODELL), key=rang)
+
+
+def sprich(client, text: str, stimme: str, stil: str, modell: str = MODELL) -> bytes:
     """Lässt einen Text sprechen und liefert eine WAV-Datei (24 kHz, mono, 16 Bit)."""
+    if modell.startswith("gemini-3.8"):
+        eingabe = {"type": "text", "text": text,
+                   "annotations": [{"type": "speech_metadata", "style": stil}]}
+    else:  # ältere Modelle kennen die Stilangabe nur als Anweisung im Text
+        eingabe = {"type": "text", "text": f"Sprich den folgenden Text. Stil: {stil}.\n\n{text}"}
     antwort = client.interactions.create(
-        model=MODELL,
-        input=[{"type": "text", "text": text,
-                "annotations": [{"type": "speech_metadata", "style": stil}]}],
+        model=modell,
+        input=[eingabe],
         response_format={"type": "audio"},
         generation_config={"speech_config": [{"voice": stimme}]},
         store=False,
@@ -110,7 +133,7 @@ def main() -> int:
     if not schluessel:
         raise s2.Abbruch(f"Die Umgebungsvariable {s2.SCHLUESSEL_NAME} ist nicht gesetzt.\n"
                          "Falls du sie gerade erst angelegt hast: Fenster schließen und neu starten.")
-    client = s2.Gemini(schluessel, MODELL).client
+    client = neuer_client(schluessel)
     schweizer = schweizer_stimme(client)
     print(f"Männerstimme aus der Schweiz im Katalog: {schweizer or 'keine'}")
     proben = PROBEN + ([("Zuerichdeutsch_Schweizer_Stimme", ZUERICH, schweizer, STIL_ZH)]
@@ -118,9 +141,22 @@ def main() -> int:
 
     ordner.mkdir(parents=True, exist_ok=True)
     fehler = 0
+    modell, weitere = MODELL, None
     for nr, (name, text, stimme, stil) in enumerate(proben, 1):
         try:
-            (ordner / f"{nr}_{name}.wav").write_bytes(sprich(client, text, stimme, stil))
+            while True:
+                try:
+                    daten = sprich(client, text, stimme, stil, modell)
+                    break
+                except Exception as e:
+                    if getattr(e, "status_code", None) != 404:
+                        raise
+                    weitere = andere_modelle(client) if weitere is None else weitere
+                    if not weitere:
+                        raise
+                    print(f"Hinweis: {modell} ist nicht verfügbar, nächster Versuch mit {weitere[0]}")
+                    modell = weitere.pop(0)
+            (ordner / f"{nr}_{name}.wav").write_bytes(daten)
             print(f"[{nr}/{len(proben)}] {nr}_{name}.wav", flush=True)
         except Exception as e:
             if isinstance(e, OSError):
@@ -130,7 +166,7 @@ def main() -> int:
                 raise e from None
             fehler += 1
             print(f"[{nr}/{len(proben)}] {name}: FEHLER - {e}", flush=True)
-    print(f"\nFertig: {len(proben) - fehler} Hörmuster in {ordner}")
+    print(f"\nFertig: {len(proben) - fehler} Hörmuster in {ordner} (Modell: {modell})")
     if os.name == "nt" and sys.stdin.isatty() and fehler < len(proben):
         os.startfile(ordner)
     return 1 if fehler else 0
