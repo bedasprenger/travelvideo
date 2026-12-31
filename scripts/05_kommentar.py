@@ -27,7 +27,10 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
+import urllib.request
 import wave
+import zipfile
 from array import array
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -47,7 +50,39 @@ MAX_TEMPO = 1.2            # so viel schneller darf ein zu langer Satz höchsten
 PAUSE = 0.3                # mindestens so viele Sekunden zwischen zwei Sätzen
 LAUTSTAERKE = -20.0        # mittlerer Pegel jedes Satzes in dB, damit alle gleich laut sind
 GLEICHZEITIG = 3
+# Nur falls ffmpeg auf dem PC fehlt: Adresse und SHA-256 der Windows-Fassungen
+FFMPEG_QUELLEN = {
+    "ffmpeg.exe": ("https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51"
+                   "db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
+                   "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7"),
+    "ffprobe.exe": ("https://registry.npmjs.org/@ffprobe-installer/win32-x64/-/win32-x64-5.1.0.tgz",
+                    "97992b5e3b651c7df625831fd369eecc5ec0e9532ac98921138b1c4fbc8de96e")}
 USD_PRO_SEKUNDE = 25 * 18 / 1e6  # 25 Token pro Sekunde Ton, Preis ab 2027
+
+
+def hole_ffmpeg(ziel: Path) -> list[str]:
+    """Lädt ffmpeg.exe und ffprobe.exe in festen, geprüften Fassungen."""
+    pfade = []
+    for name, (url, summe) in FFMPEG_QUELLEN.items():
+        print(f"Lade {name} ...", flush=True)
+        try:
+            with urllib.request.urlopen(url, timeout=60) as antwort:
+                daten = antwort.read()
+        except OSError as e:
+            raise Abbruch(f"{name} konnte nicht geladen werden: {e}") from None
+        if hashlib.sha256(daten).hexdigest() != summe:
+            raise Abbruch(f"{name}: Die Prüfsumme stimmt nicht, die Datei wird nicht benutzt.")
+        if url.endswith(".whl"):
+            with zipfile.ZipFile(io.BytesIO(daten)) as z:
+                exe = z.read(next(n for n in z.namelist() if n.endswith(".exe")))
+        else:
+            with tarfile.open(fileobj=io.BytesIO(daten)) as z:
+                exe = z.extractfile("package/ffprobe.exe").read()
+        vorlaeufig = ziel / f"{name}.tmp"
+        vorlaeufig.write_bytes(exe)
+        vorlaeufig.replace(ziel / name)
+        pfade.append(str(ziel / name))
+    return pfade
 
 
 def lies_zeit(text: str) -> float:
@@ -320,6 +355,11 @@ def main() -> int:
     args = parser.parse_args()
 
     ffmpeg, ffprobe = s2.finde_programm("ffmpeg"), s2.finde_programm("ffprobe")
+    if os.name == "nt" and not (ffmpeg and ffprobe):
+        print("ffmpeg ist auf diesem PC nicht zu finden. Das Programm kann es selbst holen\n"
+              "(68 MB von pypi.org und npmjs.org) und legt es nur in seinen eigenen Ordner.")
+        if args.ja or input("Holen? [J/n]: ").strip().lower() in ("", "j", "ja"):
+            ffmpeg, ffprobe = hole_ffmpeg(Path(__file__).resolve().parent)
     if not ffmpeg or not ffprobe:
         raise Abbruch("ffmpeg oder ffprobe nicht gefunden.\n"
                       "So installierst du beide: Terminal öffnen und eingeben:\n"

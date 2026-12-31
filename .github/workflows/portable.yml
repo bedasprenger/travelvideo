@@ -46,6 +46,19 @@ jobs:
         run: |
           Expand-Archive download/05_kommentar_portabel.zip paket
           python tests/test_kommentar.py "paket/05_kommentar/05_kommentar starten.cmd"
+      - name: Eingechecktes Paket 06_titel unter Windows testen
+        run: |
+          Expand-Archive download/06_titel_portabel.zip paket
+          python tests/test_titel.py "paket/06_titel/06_titel starten.cmd"
+      - name: 05_kommentar holt ffmpeg selbst, wenn es fehlt
+        run: |
+          mkdir geholt
+          paket/05_kommentar/programm/python.exe -X utf8 -c "import runpy, pathlib; runpy.run_path('paket/05_kommentar/programm/05_kommentar.py')['hole_ffmpeg'](pathlib.Path('geholt'))"
+          if ($LASTEXITCODE) { exit 1 }
+          # Danach läuft das Programm mit genau diesen beiden Dateien
+          Copy-Item geholt/*.exe paket/05_kommentar/programm
+          $env:TEST_NUR_EIGENES_FFMPEG = "1"
+          python tests/test_kommentar.py "paket/05_kommentar/05_kommentar starten.cmd"
       - name: Verschlüsselte Verbindung zu Google prüfen (ungültiger Schlüssel wird abgelehnt)
         run: |
           $antwort = paket/02_select/programm/python.exe -c "from google import genai; c = genai.Client(api_key='ungueltig'); c.files.list()" 2>&1 | Out-String
