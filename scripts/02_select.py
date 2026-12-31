@@ -143,12 +143,28 @@ class Abbruch(Exception):
 # --------------------------------------------------------------------------
 
 def finde_programm(name: str) -> str | None:
-    """Sucht ein Programm im PATH, danach im Ordner des Skripts bzw. der exe."""
-    treffer = shutil.which(name)
-    if treffer:
-        return treffer
+    """
+    Sucht ein Programm im PATH, neben dem Skript bzw. der exe und dort, wo winget es ablegt.
+    Nach einem Update durch winget kennt Windows oft noch den alten PATH, bis zur Neuanmeldung.
+    """
     eigene_datei = sys.executable if getattr(sys, "frozen", False) else __file__
-    return shutil.which(name, path=str(Path(eigene_datei).resolve().parent))
+    orte = [os.environ.get("PATH", ""), str(Path(eigene_datei).resolve().parent)]
+    for variable, ordner in (("LOCALAPPDATA", "Microsoft/WinGet"), ("ProgramFiles", "WinGet")):
+        if basis := os.environ.get(variable):
+            winget = Path(basis) / ordner
+            orte.append(str(winget / "Links"))
+            orte += sorted(map(str, winget.glob("Packages/*FFmpeg*/**/bin")), reverse=True)
+    if os.name == "nt":  # der gespeicherte PATH kann neuer sein als der dieses Fensters
+        import winreg
+        for wurzel, pfad in ((winreg.HKEY_CURRENT_USER, "Environment"), (
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+            try:
+                with winreg.OpenKey(wurzel, pfad) as schluessel:
+                    orte.append(os.path.expandvars(winreg.QueryValueEx(schluessel, "Path")[0]))
+            except OSError:
+                pass
+    return next((treffer for ort in orte if ort and (treffer := shutil.which(name, path=ort))), None)
 
 
 def starte(befehl: list[str]) -> str:

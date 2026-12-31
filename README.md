@@ -55,7 +55,7 @@ Vor dem Start zeigt das Programm die geschätzten Kosten und fragt nach. Hochgel
 verkleinerte Kopien ohne Ton, die nach der Bewertung bei Google gelöscht werden. Bewertungen
 bleiben gespeichert: Ein neuer Lauf mit anderer Länge kostet nichts.
 
-**Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-8htx6i/download/02_select_portabel.zip)
+**Download:** [02_select_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/02_select_portabel.zip)
 (ganz entpacken, dann `02_select starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 02_select`
 
 ## 03_trim: Auf die beste Stelle zuschneiden
@@ -79,7 +79,7 @@ python scripts\03_trim.py "E:\Videoquelle" --anzahl 5
 Der Film wird durch den Zuschnitt kürzer. Am Ende nennt das Programm die Ziellänge, mit der
 `02_select` noch einmal laufen soll, um das auszugleichen.
 
-**Download:** [03_trim_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-8htx6i/download/03_trim_portabel.zip)
+**Download:** [03_trim_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/03_trim_portabel.zip)
 (ganz entpacken, dann `03_trim starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 03_trim`
 
 ## 04_route: Reiseroute ermitteln

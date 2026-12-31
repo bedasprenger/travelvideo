@@ -2,6 +2,8 @@
 import base64
 import io
 import math
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,6 +91,19 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Zweiter Lauf: nichts kostet, die Stimme bleibt, auch wenn der Katalog sich ändert
     Server.stimmen = [{"id": "ch_2", "gender": "male"}]
+    # ffmpeg steht nicht im PATH, sondern nur dort, wo winget es ablegt
+    lokal = Path(tmp) / "AppData"
+    bin = lokal / "Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_x/ffmpeg-9.1-full_build/bin"
+    bin.mkdir(parents=True)
+    for name in ("ffmpeg", "ffprobe"):
+        if os.name == "nt":  # im PATH liegt bei Chocolatey nur ein Verweis
+            echt = next(Path(os.environ["ProgramData"], "chocolatey/lib").rglob(f"{name}.exe"))
+            shutil.copy(echt, bin)
+        else:
+            (bin / name).symlink_to(shutil.which(name))
+    UMGEBUNG.update({k: str(lokal) if k.upper() == "LOCALAPPDATA" else os.environ.get("SystemRoot", "")
+                     + r"\System32" for k in UMGEBUNG if k.upper() in ("PATH", "LOCALAPPDATA")})
+    UMGEBUNG.setdefault("LOCALAPPDATA", str(lokal))
     assert "kostet nichts" in starte(basis) and len(Server.anfragen) == 3
     # Ein geänderter, viel zu langer Satz: nur er wird neu gesprochen, der nächste weicht aus
     viel = "Dä Satz isch vill z lang, " * 6
