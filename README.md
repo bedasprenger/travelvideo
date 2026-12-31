@@ -82,6 +82,60 @@ Der Film wird durch den Zuschnitt kürzer. Am Ende nennt das Programm die Ziell�
 **Download:** [03_trim_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-8htx6i/download/03_trim_portabel.zip)
 (ganz entpacken, dann `03_trim starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 03_trim`
 
+## 04_route: Reiseroute ermitteln
+
+Bestimmt aus den Originalen im Quellordner, wann ihr wo wart, und schreibt `Route.json` (für die
+nächsten Programme) und `Route.xlsx` (zum Ansehen). Zeiten stehen in Ortszeit, unsichere Orte sind
+markiert. GPS aus Fotos und Videos geht vor. Fehlt es, erkennt Gemini die Orte an den Motiven aus
+`02_select` und an höchstens 120 kleinen Standbildern. Koordinaten werden nie gesendet, nur der Name
+des nächsten Ortes; er kommt aus der mitgelieferten Ortsliste (GeoNames, CC BY 4.0).
+
+```
+python scripts\04_route.py "E:\Videoquelle" --hinweis "Rundreise Portugal ab Lissabon"
+```
+
+| Option | Bedeutung | Standard |
+|---|---|---|
+| `--hinweis` | was du über die Reise weißt, auch Korrekturen | leer |
+| `--modell`, `--neu`, `--ja` | wie bei 02_select | |
+
+`Route.json` enthält private Aufenthaltsorte und gehört nicht ins Repository.
+
+**Download:** [04_route_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/04_route_portabel.zip)
+(ganz entpacken, dann `04_route starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 04_route`
+
+## stimmprobe: Hörmuster für den Kommentar
+
+Spricht denselben kurzen Text mit Männerstimmen auf Zürichdeutsch, Berndeutsch und Hochdeutsch
+(`gemini-3.8-flash-tts`, wenige Rappen), und legt die WAV-Dateien in `Stimmproben` ab.
+
+**Download:** [stimmprobe_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/stimmprobe_portabel.zip)
+(ganz entpacken, dann `stimmprobe starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py stimmprobe`
+
+## 05_kommentar: Kommentar als Tonspur
+
+Lässt jeden Satz aus `Kommentar.txt` mit Gemini sprechen (Schweizer Männerstimme, Zürichdeutsch) und
+schreibt `Kommentar.wav`, genau so lang wie alle Clips aus `Szenen_Zuschnitt` zusammen. Zu lange Sätze
+werden höchstens um 20 % gerafft; was dann noch nicht passt, nennt das Programm. Gesprochene Sätze
+liegen in `Kommentar_Teile`, eine Textänderung kostet daher nur den geänderten Satz.
+
+```
+python scripts\05_kommentar.py "E:\Videoquelle"
+```
+
+Format der Textdatei, eine Zeile pro Satz: `1:20.0 | 1:34.0 | Text` (Beginn, spätestens fertig, Text).
+
+| Option | Bedeutung | Standard |
+|---|---|---|
+| `--text` | Textdatei | neueste `Kommentar*.txt` im Quellordner, neben dem Programm oder in Downloads |
+| `--stimme` | andere Gemini-Stimme | Schweizer Männerstimme aus dem Katalog |
+| `--neu`, `--ja` | alles neu sprechen, ohne Rückfrage starten | |
+
+In PowerDirector die Clips lückenlos aneinanderreihen und `Kommentar.wav` bei 0:00 einfügen.
+
+**Download:** [05_kommentar_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-9q48cp/download/05_kommentar_portabel.zip)
+(ganz entpacken, dann `05_kommentar starten.cmd` doppelklicken). Neu bauen: `python tools/build_portable.py 05_kommentar`
+
 ---
 
 Neue exe-Dateien entstehen bei jedem Push unter **Actions → Windows-exe bauen → Artifacts**.
