@@ -57,6 +57,8 @@ FFMPEG_QUELLEN = {
                    "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7"),
     "ffprobe.exe": ("https://registry.npmjs.org/@ffprobe-installer/win32-x64/-/win32-x64-5.1.0.tgz",
                     "97992b5e3b651c7df625831fd369eecc5ec0e9532ac98921138b1c4fbc8de96e")}
+STILE = {"zh": stimmprobe.STIL_ZH, "de": stimmprobe.STIL}
+STIMME_DE = "Charon"
 USD_PRO_SEKUNDE = 25 * 18 / 1e6  # 25 Token pro Sekunde Ton, Preis ab 2027
 
 
@@ -195,16 +197,17 @@ def ist_plausibel(text: str, sekunden: float) -> bool:
     return len(text) / 28 <= sekunden <= len(text) / 6 + 2
 
 
-def teil_name(text: str, stimme: str) -> str:
-    schluessel = json.dumps([stimmprobe.MODELL, stimme, stimmprobe.STIL_ZH, text])
+def teil_name(text: str, stimme: str, stil: str) -> str:
+    schluessel = json.dumps([stimmprobe.MODELL, stimme, stil, text])
     return hashlib.sha256(schluessel.encode()).hexdigest()[:16] + ".wav"
 
 
-def sprich_satz(client, ffmpeg: str, satz: dict, stimme: str) -> None:
+def sprich_satz(client, ffmpeg: str, satz: dict, stimme: str, stil: str) -> None:
     """Holt einen Satz von Gemini, bei unglaubwürdiger Länge ein zweites Mal."""
     beste = None
     for _ in range(2):
-        ton = ffmpeg_ton(ffmpeg, stimmprobe.sprich(client, satz["text"], stimme, stimmprobe.STIL_ZH))
+        ton = ffmpeg_ton(ffmpeg, stimmprobe.sprich(client, satz["text"], stimme, stil))
+        s2.melde_kosten(len(ton) / RATE * USD_PRO_SEKUNDE)
         dauer = len(bereite_auf(ton)) / RATE
         abweichung = abs(math.log(max(dauer, 0.1) * 13.5 / len(satz["text"])))
         if beste is None or abweichung < beste[0]:
@@ -216,11 +219,11 @@ def sprich_satz(client, ffmpeg: str, satz: dict, stimme: str) -> None:
     vorlaeufig.replace(satz["datei"])
 
 
-def sprich_alle(client, ffmpeg: str, offen: list[dict], stimme: str) -> int:
+def sprich_alle(client, ffmpeg: str, offen: list[dict], stimme: str, stil: str) -> int:
     """Spricht alle fehlenden Sätze; liefert die Zahl der Fehler."""
     def einer(satz):
         try:
-            sprich_satz(client, ffmpeg, satz, stimme)
+            sprich_satz(client, ffmpeg, satz, stimme, stil)
         except OSError:
             raise
         except Exception as e:
@@ -301,8 +304,12 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
                       "Falls du sie gerade erst angelegt hast: Fenster schließen und neu starten.")
     client = stimmprobe.neuer_client(schluessel)
     teile = basis / TEILE
-    merker = teile / "stimme.txt"  # damit bei jedem Lauf dieselbe Stimme spricht
+    stil = STILE[args.sprache]
+    # Der Merker sorgt dafür, dass bei jedem Lauf dieselbe Stimme spricht
+    merker = teile / ("stimme.txt" if args.sprache == "zh" else f"stimme_{args.sprache}.txt")
     stimme = args.stimme or (merker.read_text("utf-8").strip() if merker.exists() else "")
+    if not stimme and args.sprache == "de":
+        stimme = STIMME_DE
     if not stimme:
         stimme = stimmprobe.schweizer_stimme(client)
         if not stimme:
@@ -313,7 +320,7 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     merker.write_text(stimme, "utf-8")
 
     for satz in saetze:
-        satz["datei"] = teile / teil_name(satz["text"], stimme)
+        satz["datei"] = teile / teil_name(satz["text"], stimme, stil)
     offen = [s for s in saetze if args.neu or not s["datei"].exists()]
     if offen:
         kosten = sum(len(s["text"]) for s in offen) / 13.5 * USD_PRO_SEKUNDE
@@ -321,7 +328,7 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
         if not args.ja and input("Starten? [J/n]: ").strip().lower() not in ("", "j", "ja"):
             print("Nichts geändert.")
             return 0
-        if fehler := sprich_alle(client, ffmpeg, offen, stimme):
+        if fehler := sprich_alle(client, ffmpeg, offen, stimme, stil):
             raise Abbruch(f"{fehler} Sätze fehlen noch. Einfach neu starten: Die fertigen Sätze sind "
                           "gespeichert, nur die fehlenden werden nachgeholt.")
     else:
@@ -350,6 +357,8 @@ def main() -> int:
     parser.add_argument("--text", help=f"Textdatei (Standard: die neueste {TEXTDATEI} im "
                                        "Quellordner, neben dem Programm oder in Downloads)")
     parser.add_argument("--stimme", help="Name oder Kennung einer anderen Gemini-Stimme")
+    parser.add_argument("--sprache", choices=STILE, default="zh",
+                        help="zh = Zürichdeutsch (Standard), de = Hochdeutsch")
     parser.add_argument("--neu", action="store_true", help="alles neu sprechen (kostet erneut)")
     parser.add_argument("--ja", action="store_true", help="ohne Rückfrage starten")
     args = parser.parse_args()

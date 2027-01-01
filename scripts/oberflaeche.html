@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reisefilm</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23123b4a'/%3E%3Cpath d='M5 22c5 0 4-11 11-11s6 6 11 0' fill='none' stroke='%23fffdf7' stroke-width='2.6' stroke-dasharray='3.4 2.6'/%3E%3Ccircle cx='27' cy='11' r='3.2' fill='%23c93a2a'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: Titel; src: url("/schrift?marke=@MARKE@"); font-weight: 600; }
+:root {
+  --meer: #123b4a; --tiefe: #0c2b37; --welle: #2b5f70; --dunst: #a9c3ca;
+  --gischt: #eaf1f1; --linie: #c5d6d8; --leise: #4d6a73; --weiss: #fffdf7; --rot: #c93a2a; --rot-tief: #a82c1e;
+  color-scheme: light;
+}
+*, ::before, ::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--meer);
+  background: var(--tiefe); display: grid; grid-template-columns: minmax(0, 1fr) 452px; overflow: hidden; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #e9a13b; outline-offset: 2px; }
+
+/* Links: die Leinwand */
+.leinwand { display: flex; flex-direction: column; min-width: 0; min-height: 0; color: var(--weiss); padding: 26px; gap: 20px; }
+.rahmen { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
+.bild { position: relative; overflow: hidden; background: linear-gradient(#35697a, #1a4858 62%, #123b4a 62%);
+  width: min(100cqw, 177.78cqh); aspect-ratio: 16/9; container-type: inline-size; border-radius: 3px; }
+.bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .7s; }
+.bild img.da { opacity: 1; }
+.bild video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* Gleiche Lage und Schrift wie in der Titelspur von 06_titel */
+.titelei { position: absolute; inset: 0; font-family: Titel, Georgia, serif; font-weight: 600; text-align: center;
+  text-shadow: 0 0 .5cqw rgb(0 0 0 / .55), 0 0 2cqw rgb(0 0 0 / .5), 0 0 5cqw rgb(0 0 0 / .45); }
+.titelei span { position: absolute; left: 3%; right: 3%; line-height: 1; overflow-wrap: anywhere; }
+#t-gross { bottom: 46.4%; font-size: 6.45cqw; }
+#t-gross.lang { font-size: 4.3cqw; }
+#t-strich { left: 45.6%; right: 45.6%; top: 55.9%; height: .55%; background: var(--rot); }
+#t-klein { top: 59%; font-size: 2.6cqw; }
+#t-gross.leer { opacity: .62; }
+.untertext { position: absolute; left: 8%; right: 8%; bottom: 5%; text-align: center; font-size: max(14px, 1.9cqw);
+  line-height: 1.35; text-shadow: 0 0 4px #000, 0 0 14px rgb(0 0 0 / .8); }
+.streifen { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; }
+.streifen button { padding: 0; border: 0; background: none; color: var(--dunst); font-size: 12px; text-align: left; min-width: 0; }
+.streifen img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: cover; background: var(--welle); border-radius: 2px;
+  opacity: .72; margin-bottom: 5px; transition: opacity .15s; }
+.streifen button:hover img, .streifen button[aria-pressed=true] img { opacity: 1; }
+.streifen button[aria-pressed=true] { color: var(--weiss); box-shadow: inset 0 -2px var(--rot); }
+.streifen time { display: block; white-space: nowrap; overflow: hidden; padding-bottom: 6px; }
+
+/* Rechts: das Pult */
+.pult { background: var(--gischt); display: flex; flex-direction: column; min-height: 0; }
+.seite { flex: 1; overflow-y: auto; padding: 26px 30px 20px; scrollbar-gutter: stable; }
+h1, h2 { font-family: Titel, Georgia, serif; font-weight: 600; line-height: 1.1; margin: 0; }
+h1 { font-size: 34px; margin-bottom: 20px; }
+h2 { font-size: 22px; margin: 26px 0 10px; }
+.feld { display: block; margin-bottom: 18px; }
+.feld > label, .feld > .name, legend { display: block; font-weight: 600; margin-bottom: 5px; }
+legend { padding: 0; }
+.hilfe { color: var(--leise); font-size: 13.5px; margin: 5px 0 0; }
+input[type=text], input[type=password], input[type=number], textarea, select {
+  width: 100%; background: #fff; border: 1px solid var(--linie); border-radius: 5px; padding: 8px 11px; }
+textarea { resize: vertical; min-height: 68px; display: block; }
+input::placeholder, textarea::placeholder { color: #6c858c; }
+.reihe { display: flex; gap: 8px; }
+.reihe > * { flex: 1; min-width: 0; }
+.reihe > button { flex: none; }
+.zweit { background: #fff; border: 1px solid #9fb8bd; border-radius: 5px; padding: 8px 15px; font-weight: 600; }
+.zweit:hover { border-color: var(--meer); }
+.fund { margin: 7px 0 0; font-size: 14px; }
+.fund.fehler, .warnung { color: var(--rot-tief); font-weight: 600; }
+.laenge { display: flex; align-items: baseline; justify-content: space-between; }
+.laenge output { font-family: Titel, Georgia, serif; font-size: 25px; }
+input[type=range] { width: 100%; accent-color: var(--meer); margin: 4px 0 0; height: 24px; }
+fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+.wahl { display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border: 1px solid var(--linie); border-radius: 5px; overflow: hidden; }
+.wahl label { position: relative; text-align: center; padding: 9px 4px; }
+.wahl label + label { border-left: 1px solid var(--linie); }
+.wahl input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.wahl label:has(:checked) { background: var(--meer); color: var(--weiss); font-weight: 600; }
+.wahl label:has(:focus-visible) { outline: 3px solid #e9a13b; outline-offset: -3px; }
+details { border-top: 1px solid var(--linie); padding-top: 13px; }
+summary { cursor: pointer; font-weight: 600; margin-bottom: 15px; }
+.fuss { padding: 16px 30px 22px; border-top: 1px solid var(--linie); }
+.preis { display: flex; justify-content: space-between; margin-bottom: 11px; gap: 14px; }
+.haupt { width: 100%; background: var(--rot); color: #fff; border: 0; border-radius: 6px; padding: 14px; font-size: 18px; font-weight: 600; }
+.haupt:hover { background: var(--rot-tief); }
+.haupt:disabled { background: #93a9ae; cursor: default; }
+#meldung:not(:empty) { margin: 0 0 11px; }
+
+/* Die Reiseroute der Schritte */
+.route { list-style: none; margin: 0; padding: 0; }
+.route li { position: relative; padding: 0 0 21px 36px; }
+.route li::before { content: ""; position: absolute; left: 2px; top: 3px; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid #8aa5ab; background: var(--gischt); z-index: 1; }
+.route li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 21px; bottom: -4px; border-left: 2px dashed #a9bfc4; }
+.route li.fertig::before { background: var(--meer); border-color: var(--meer); }
+.route li.fertig:not(:last-child)::after { border-left: 2px solid var(--meer); }
+.route li.laeuft::before { background: var(--rot); border-color: var(--rot); box-shadow: 0 0 0 5px rgb(201 58 42 / .2); }
+.route li.fehler::before { border-color: var(--rot); background: var(--gischt); border-width: 4px; }
+.route .kopf { display: flex; justify-content: space-between; gap: 10px; }
+.route b { font-weight: 600; }
+.route li.offen b, .route li.ausgelassen b { font-weight: 400; color: var(--leise); }
+.route .zeit { white-space: nowrap; }
+.route li.laeuft b { font-size: 17px; line-height: 1.25; }
+.route .zeit, .route .text { color: var(--leise); font-size: 13.5px; }
+.route .text { overflow-wrap: anywhere; }
+progress { appearance: none; width: 100%; height: 7px; border: 0; border-radius: 4px; overflow: hidden; background: var(--linie); display: block; margin: 8px 0 5px; }
+progress::-webkit-progress-bar { background: var(--linie); }
+progress::-webkit-progress-value { background: var(--rot); transition: width .4s; }
+.bilanz { display: flex; gap: 30px; margin-bottom: 25px; }
+.bilanz div { font-size: 13.5px; color: var(--leise); }
+.bilanz strong { display: block; font-size: 19px; color: var(--meer); font-variant-numeric: tabular-nums; font-weight: 600; }
+pre { background: #fff; border: 1px solid var(--linie); border-radius: 5px; padding: 10px; font: 12px/1.5 Consolas, monospace;
+  max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hinweis { border-left: 3px solid var(--rot); padding-left: 12px; margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Foto-Clips prüfen */
+.fotos { list-style: none; margin: 0 0 20px; padding: 0; }
+.fotos li { display: grid; grid-template-columns: 128px 1fr; gap: 14px; padding: 11px 0; border-top: 1px solid var(--linie); }
+.fotos button { position: relative; padding: 0; border: 0; background: var(--dunst); border-radius: 3px; overflow: hidden; aspect-ratio: 16/10; align-self: start; }
+.fotos button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fotos button::after { content: ""; position: absolute; left: 8px; bottom: 8px; border: solid transparent; border-width: 7px 0 7px 12px; border-left-color: #fff; filter: drop-shadow(0 0 3px #000); }
+.fotos button[aria-pressed=true] { box-shadow: 0 0 0 3px var(--rot); }
+.gruppe { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 9px; }
+.gruppe h2 { margin: 0; }
+.gruppe button { border: 0; background: none; padding: 3px 0; text-decoration: underline; text-underline-offset: 3px; }
+.fotos b { display: block; line-height: 1.3; }
+.fotos small { display: block; font-size: 13.5px; color: var(--leise); margin: 2px 0 5px; }
+.fotos .eigen { color: var(--rot-tief); font-weight: 600; }
+.fotos li.weg button, .fotos li.weg b { opacity: .45; }
+.haken { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+.haken input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--meer); flex: none; }
+.schritte { margin: 0 0 14px; padding-left: 21px; }
+.schritte li { margin-bottom: 7px; }
+
+/* Ergebnis */
+.spuren { margin: 0; padding: 0; list-style: none; }
+.spuren li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 11px 0; border-top: 1px solid var(--linie); align-items: center; }
+.spuren li:last-child { border-bottom: 1px solid var(--linie); }
+.spuren b { display: block; }
+.spuren small { font-size: 13.5px; color: var(--leise); }
+.suno { background: #fff; border: 1px solid var(--linie); border-radius: 5px; padding: 11px 13px; font-size: 14px; margin: 8px 0; }
+.ort { display: grid; grid-template-columns: 116px 1fr; gap: 12px; margin-bottom: 16px; }
+.ort img { width: 116px; aspect-ratio: 16/10; object-fit: cover; border-radius: 3px; background: var(--dunst); }
+.ort input { padding: 6px 9px; margin-bottom: 5px; }
+.ort small { color: var(--leise); display: block; }
+
+/* Ordner wählen */
+dialog { border: 0; border-radius: 9px; width: min(620px, 92vw); padding: 24px 26px; color: var(--meer); background: var(--gischt); }
+dialog::backdrop { background: rgb(6 24 32 / .68); }
+dialog h2 { margin: 0 0 13px; }
+#d-liste { list-style: none; margin: 10px 0; padding: 0; height: 330px; overflow-y: auto; background: #fff; border: 1px solid var(--linie); border-radius: 5px; }
+#d-liste button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 14px; }
+#d-liste button:hover { background: var(--gischt); }
+#d-pfad { overflow-wrap: anywhere; }
+@media (max-width: 980px) { body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .leinwand { height: 38vh; padding: 14px; } .streifen { display: none; } }
+@media (max-width: 1180px) and (min-width: 981px) { body { grid-template-columns: minmax(0, 1fr) 400px; } .streifen button:nth-child(even) { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<section class="leinwand" aria-label="Vorschau">
+  <div class="rahmen"><div class="bild">
+    <img id="b-a" alt=""><img id="b-b" alt="">
+    <video id="vorfuehrung" muted loop playsinline controls controlslist="nodownload noremoteplayback" disablepictureinpicture hidden></video>
+    <div class="titelei" id="titelei"><span id="t-gross"></span><span id="t-strich"></span><span id="t-klein"></span></div>
+    <div class="untertext" id="untertext"></div>
+  </div></div>
+  <div class="streifen" id="streifen"></div>
+</section>
+
+<main class="pult">
+  <!-- Angaben -->
+  <form id="s-angaben" style="display:contents">
+    <div class="seite">
+      <h1>Neuer Reisefilm</h1>
+      <div class="feld">
+        <label for="quelle">Ordner mit den Aufnahmen</label>
+        <div class="reihe"><input type="text" id="quelle" spellcheck="false" autocomplete="off" placeholder="E:\Videoquelle"><button type="button" class="zweit" id="waehlen">Auswählen</button></div>
+        <p class="hilfe" id="quelle-hilfe">Jeder Ordner auf deinem PC ist möglich. Alles Neue entsteht darin als Unterordner.</p>
+        <p class="fund" id="fund" role="status"></p>
+      </div>
+      <div class="feld" id="f-filme" hidden>
+        <label for="filme">Film</label>
+        <select id="filme"></select>
+      </div>
+      <div class="feld"><label for="titel">Titel</label><input type="text" id="titel" maxlength="60" placeholder="Leer lassen für einen Vorschlag"></div>
+      <div class="feld"><label for="untertitel">Zeile darunter</label><input type="text" id="untertitel" maxlength="60" placeholder="Zum Beispiel Oktober 2019"></div>
+      <div class="feld">
+        <div class="laenge"><label for="minuten"><b>Filmlänge</b></label><output id="minuten-zahl" for="minuten"></output></div>
+        <input type="range" id="minuten" min="1" max="60" step="1">
+      </div>
+      <fieldset><legend>Fotos und Selfies im Film</legend>
+        <div class="reihe">
+          <div><input type="number" id="fotos" min="0" max="200" aria-describedby="fotos-hilfe" aria-label="Höchstzahl Fotos"><p class="hilfe">Fotos, höchstens</p></div>
+          <div><input type="number" id="fotosekunden" min="1" max="20" step="0.5" aria-label="Sekunden je Aufnahme"><p class="hilfe">Sekunden je Aufnahme</p></div>
+        </div>
+        <p class="hilfe" id="fotos-hilfe"></p>
+        <label class="haken" style="margin-top:9px"><input type="checkbox" id="selfies"><span>Alle Selfies aus Fotos und Videos dazunehmen</span></label>
+        <label class="haken" style="margin-top:9px"><input type="checkbox" id="kontrolle"><span>Anhalten, damit ich Fotos und Selfies prüfen und ersetzen kann</span></label>
+      </fieldset>
+      <fieldset><legend>Gesprochener Kommentar</legend>
+        <div class="wahl">
+          <label><input type="radio" name="sprache" value="zh">Zürichdeutsch</label>
+          <label><input type="radio" name="sprache" value="de">Hochdeutsch</label>
+          <label><input type="radio" name="sprache" value="ohne">Keiner</label>
+        </div>
+      </fieldset>
+      <div class="feld"><label for="hinweis">Was du über die Reise weisst</label>
+        <textarea id="hinweis" maxlength="2000" placeholder="Zum Beispiel: Kreuzfahrt ab Tianjin, am 9. Oktober Fukuoka"></textarea>
+        <p class="hilfe">Hilft beim Erkennen der Orte, besonders wenn die Kamera kein GPS hat.</p></div>
+      <div class="feld" id="f-schluessel" hidden><label for="schluessel">Gemini-Schlüssel</label>
+        <input type="password" id="schluessel" autocomplete="off">
+        <p class="hilfe">In Windows ist <span id="schluessel-name"></span> nicht eingetragen. Der Schlüssel hier gilt nur, bis du das Fenster schliesst.</p></div>
+      <details>
+        <summary>Weitere Einstellungen</summary>
+        <div class="reihe">
+          <div class="feld"><label for="min">Kürzeste Szene (s)</label><input type="number" id="min" min="1" max="60" step="0.5"></div>
+          <div class="feld"><label for="max">Längste Szene (s)</label><input type="number" id="max" min="1" max="60" step="0.5"></div>
+        </div>
+        <div class="reihe">
+          <div class="feld"><label for="mindestnote">Mindestnote (1 bis 10)</label><input type="number" id="mindestnote" min="1" max="10" step="0.5"></div>
+        </div>
+        <div class="feld"><label for="modell">Gemini-Modell</label><select id="modell"></select></div>
+        <div class="feld"><label for="grenze">Kostengrenze (USD)</label><input type="number" id="grenze" min="0" max="1000" step="0.5">
+          <p class="hilfe">Ist sie erreicht, hält die Arbeit an und lässt sich später fortsetzen.</p></div>
+        <div class="feld"><label for="film">Name des Filmordners</label><input type="text" id="film" maxlength="60" spellcheck="false">
+          <p class="hilfe">Entsteht im Ordner mit den Aufnahmen. Ein anderer Name ergibt einen zweiten Film.</p></div>
+      </details>
+    </div>
+    <div class="fuss">
+      <p id="meldung" class="warnung" role="alert"></p>
+      <div class="preis"><span>Geschätzte Kosten bei Google</span><b id="preis">–</b></div>
+      <button class="haupt" id="starten">Film erstellen</button>
+      <p class="hilfe">Kleine Kopien der Clips ohne Ton und kleine Standbilder gehen zur Beurteilung an Google Gemini.</p>
+    </div>
+  </form>
+
+  <!-- Arbeitsgang -->
+  <div id="s-arbeit" style="display:contents" hidden>
+    <div class="seite">
+      <h1 id="a-titel">Dein Film entsteht</h1>
+      <p class="hinweis" id="a-meldung" role="alert" hidden></p>
+      <div class="bilanz"><div><strong id="a-dauer"></strong>bisher</div><div><strong id="a-kosten"></strong>Kosten dieses Laufs</div></div>
+      <ol class="route" id="route"></ol>
+      <details><summary>Protokoll</summary><pre id="protokoll" tabindex="0"></pre></details>
+    </div>
+    <div class="fuss"><button class="haupt" id="weiter" hidden>Fortsetzen</button>
+      <div class="reihe" style="margin-top:10px"><button class="zweit" id="anhalten" style="flex:1">Anhalten</button><button class="zweit" id="zurueck" style="flex:1" hidden>Angaben ändern</button></div>
+      <p class="hilfe" id="a-hilfe">Das Fenster darf zugehen, die Arbeit läuft weiter. Ein neuer Doppelklick auf den Starter holt es zurück.</p></div>
+  </div>
+
+  <!-- Foto-Clips prüfen -->
+  <div id="s-kontrolle" style="display:contents" hidden>
+    <div class="seite">
+      <h1>Fotos und Selfies</h1>
+      <p>Was angekreuzt ist, kommt nach Aufnahmezeit in den Film. Klicke auf ein Bild, um den Clip anzusehen. Was nicht hinein soll, wählst du ab oder löschst es im Ordner.</p>
+      <p class="hilfe" id="k-geloescht" style="margin:0 0 14px"></p>
+      <details id="k-flow"><summary>Selbst in Google Flow animieren</summary>
+        <ol class="schritte">
+          <li>In Flow „Video“ und „Frames“ wählen und das Foto aus dem Ordner als Startbild nehmen, im Querformat 16:9.</li>
+          <li>Den fertigen Clip herunterladen und in denselben Ordner kopieren. Der Name ist egal.</li>
+          <li>Nach wenigen Sekunden steht hier beim Foto „dein Clip“. Er ersetzt den bisherigen, ohne Ton.</li>
+        </ol>
+        <button class="zweit" id="k-netz" type="button" style="margin-bottom:18px">Google Flow öffnen</button>
+      </details>
+      <button class="zweit" id="k-ordner" type="button" style="width:100%;margin-bottom:18px">Ordner Foto_Clips öffnen</button>
+      <div id="k-offen" role="status"></div>
+      <div id="k-fotos"></div>
+    </div>
+    <div class="fuss"><p id="k-meldung" class="warnung" role="alert"></p>
+      <p class="hilfe" id="k-platz" style="margin:0 0 9px"></p>
+      <div class="preis"><span>Im Film</span><b id="k-summe"></b></div>
+      <button class="haupt" id="k-weiter">Weiter mit dem Film</button>
+      <div class="reihe" style="margin-top:10px"><button class="zweit" id="k-halt" style="flex:1">Später weitermachen</button></div>
+      <p class="hilfe">Danach laufen Schnitt, Kommentar, Titel und Suno-Prompt ohne weitere Fragen.</p></div>
+  </div>
+
+  <!-- Ergebnis -->
+  <div id="s-fertig" style="display:contents" hidden>
+    <div class="seite">
+      <h1>Der Film ist bereit</h1>
+      <p id="e-satz"></p>
+      <div id="e-hinweise"></div>
+      <h2>In PowerDirector einlegen</h2>
+      <p class="hilfe" style="margin:0 0 10px">Alles beginnt bei 0:00. Szenen lückenlos und ohne überlappende Übergänge, sonst verschiebt sich der Kommentar.</p>
+      <ul class="spuren" id="spuren"></ul>
+      <h2>Musik aus Suno</h2>
+      <p class="hilfe" id="e-suno-hinweis"></p>
+      <p class="suno" id="e-suno"></p><button class="zweit" id="kopieren">Prompt kopieren</button>
+      <div id="e-orte" hidden><h2>Stimmen diese Orte?</h2>
+        <p class="hilfe" style="margin:0 0 14px">Sie sind nicht sicher belegt, deshalb nennt der Film sie nicht oder nur die Stadt. Berichtige, was falsch ist, und leere, was du nicht weisst. Der Rest gilt danach als bestätigt.</p>
+        <div id="orte"></div><button class="zweit" id="orte-sichern">Orte übernehmen und Texte neu erstellen</button></div>
+      <h2>Texte ändern</h2>
+      <p class="hilfe" style="margin:0 0 10px">Datei ändern, speichern, dann neu erstellen. Nur geänderte Sätze werden neu gesprochen.</p>
+      <div class="reihe"><button class="zweit" data-oeffne="kommentar" id="b-kommentar" style="flex:1">Kommentar</button><button class="zweit" data-oeffne="titeltext" style="flex:1">Titel</button><button class="zweit" id="nochmal" style="flex:1">Neu erstellen</button></div>
+    </div>
+    <div class="fuss"><p id="e-meldung" class="warnung" role="alert"></p><button class="haupt" data-oeffne="film">Filmordner öffnen</button>
+      <div class="reihe" style="margin-top:10px"><button class="zweit" id="e-fotos" style="flex:1">Fotos und Selfies ändern</button><button class="zweit" id="neuer" style="flex:1">Weiterer Film</button></div></div>
+  </div>
+</main>
+
+<dialog id="dialog" aria-labelledby="d-titel">
+  <h2 id="d-titel">Ordner mit den Aufnahmen</h2>
+  <div class="reihe"><button class="zweit" id="d-oben" type="button">Eine Ebene höher</button><span id="d-pfad" style="align-self:center"></span></div>
+  <ul id="d-liste"></ul>
+  <p class="fund" id="d-fund" role="status"></p>
+  <div class="reihe" style="margin-top:14px;justify-content:flex-end"><button class="zweit" id="d-ab" type="button">Abbrechen</button><button class="haupt" id="d-ok" type="button" style="width:auto;padding:9px 20px;font-size:15px">Diesen Ordner nehmen</button></div>
+</dialog>
+
+<script>
+"use strict";
+const marke = new URLSearchParams(location.search).get("marke");
+const $ = id => document.getElementById(id);
+const FELDER = ["titel", "untertitel", "minuten", "hinweis", "min", "max", "mindestnote", "fotos", "fotosekunden", "modell", "grenze", "film"];
+let vorgaben = {}, fund = null, seite = "", stand = null, ansicht = "angaben", gezeigt = "", bildWechsel = 0;
+
+async function api(weg, daten) {
+  const a = await fetch(weg, {method: daten ? "POST" : "GET", headers: {"X-Marke": marke, "Content-Type": "application/json"},
+    body: daten ? JSON.stringify(daten) : undefined});
+  const inhalt = await a.json();
+  if (!a.ok) throw new Error(inhalt.fehler);
+  return inhalt;
+}
+const bildUrl = (pfad, b) => `/bild?marke=${encodeURIComponent(marke)}&b=${b}&pfad=${encodeURIComponent(pfad)}`;
+const zahl = (w, n = 0) => w.toLocaleString("de-CH", {minimumFractionDigits: n, maximumFractionDigits: n});
+const uhr = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`; };
+const datum = (t, o = {day: "numeric", month: "long", year: "numeric"}) => new Date(t).toLocaleDateString("de-CH", o);
+function bau(art, werte = {}, ...kinder) { const e = Object.assign(document.createElement(art), werte); e.append(...kinder); return e; }
+
+/* Leinwand */
+function zeigeBild(pfad) {
+  if (!pfad || pfad === gezeigt) return;
+  gezeigt = pfad;
+  const vorn = document.querySelector(".bild img.da"), neu = vorn === $("b-a") ? $("b-b") : $("b-a");
+  neu.onload = () => { neu.classList.add("da"); vorn?.classList.remove("da"); };
+  neu.onerror = () => {};
+  neu.src = bildUrl(pfad, 1280);
+}
+function zeigeTitel(gross, klein, leer) {
+  $("t-gross").textContent = gross; $("t-klein").textContent = klein;
+  $("t-gross").classList.toggle("leer", !!leer);
+  $("t-gross").classList.toggle("lang", gross.length > 30);
+}
+function titelAusFeldern() {
+  const monat = fund?.von ? datum(fund.von, {month: "long", year: "numeric"}) : "";
+  zeigeTitel($("titel").value.trim() || "Dein Titel", $("untertitel").value.trim() || monat, !$("titel").value.trim());
+}
+function streifen(bilder) {
+  $("streifen").replaceChildren(...bilder.map((b, i) => {
+    const knopf = bau("button", {type: "button", ariaPressed: String(i === 0), title: "Als Titelbild der Vorschau zeigen"},
+      bau("img", {src: bildUrl(b.pfad, 240), alt: "", loading: "lazy"}), bau("time", {textContent: datum(b.zeit, {day: "numeric", month: "numeric"})}));
+    knopf.onclick = () => { for (const k of $("streifen").children) k.ariaPressed = String(k === knopf); zeigeBild(b.pfad); };
+    return knopf;
+  }));
+  if (bilder[0] && ansicht === "angaben") zeigeBild(bilder[0].pfad);
+}
+
+/* Angaben */
+const sprache = () => document.querySelector("input[name=sprache]:checked").value;
+function setze(a) {
+  for (const f of FELDER) if (a[f] !== undefined) $(f).value = a[f];
+  if (a.minuten > 60) { $("minuten").max = a.minuten; $("minuten").value = a.minuten; }
+  if (a.sprache) document.querySelector(`input[name=sprache][value=${a.sprache}]`).checked = true;
+  if (a.selfies !== undefined) $("selfies").checked = !!Number(a.selfies);  // früher eine Anzahl
+  if (a.kontrolle !== undefined) $("kontrolle").checked = a.kontrolle;
+  rechne();
+}
+function angaben() { const a = {sprache: sprache(), kontrolle: $("kontrolle").checked, selfies: $("selfies").checked}; for (const f of FELDER) a[f] = $(f).value; return a; }
+function rechne() {
+  const min = +$("minuten").value;
+  $("minuten-zahl").textContent = `${min} ${min === 1 ? "Minute" : "Minuten"}`;
+  const jeFoto = +$("fotosekunden").value || 5, wunsch = +$("fotos").value, platz = Math.floor(min * 15 / jeFoto);
+  const n = Math.min(wunsch, platz, fund ? fund.fotos : Infinity);
+  $("fotos-hilfe").textContent = !wunsch ? "Ohne weitere Fotos." : fund && !fund.fotos ? "In diesem Ordner liegen keine JPG-Fotos."
+    : `Die schönsten ${n} Fotos werden Clips mit Kamerafahrt, zusammen ${uhr(n * jeFoto)} min. Das zählt zur Filmlänge.`
+    + (platz < wunsch ? " Mehr als ein Viertel des Films belegen Fotos nicht." : "");
+  $("kontrolle").closest("label").hidden = !wunsch && !$("selfies").checked;
+  const k = fund?.kosten?.[$("modell").value];
+  if (!k) { $("preis").textContent = "–"; }
+  else {
+    const usd = k.fest + (wunsch ? k.fotos : 0) + Math.min(min, fund.sekunden / 60) * (k.pro_minute + (sprache() === "ohne" ? 0 : k.stimme));
+    $("preis").textContent = `rund ${zahl(Math.max(usd, .1), usd < 10 ? 1 : 0)} USD`;
+    const zuviel = usd > +$("grenze").value;
+    $("meldung").textContent = zuviel ? "Die Schätzung liegt über deiner Kostengrenze (Weitere Einstellungen)." : "";
+  }
+  titelAusFeldern();
+  $("starten").disabled = !fund?.videos;
+}
+let pruefNr = 0;
+async function pruefe(neu) {
+  const nr = ++pruefNr, pfad = $("quelle").value.trim();
+  fund = null; rechne(); $("f-filme").hidden = true; $("fund").className = "fund"; $("meldung").textContent = "";
+  if (!pfad) { $("fund").textContent = ""; $("streifen").replaceChildren(); return; }
+  $("fund").textContent = "Aufnahmen werden gezählt ...";
+  try {
+    for (let erst = true; ; erst = false) {
+      const f = await api(`/api/pruefen?pfad=${encodeURIComponent(pfad)}${erst && neu ? "&neu=1" : ""}`);
+      if (nr !== pruefNr) return;
+      if (f.fehler) throw new Error(f.fehler);
+      if (f.fertig) { fund = f; break; }
+      if (f.gesamt) $("fund").textContent = `Aufnahmen werden gelesen: ${f.gelesen} von ${f.gesamt}`;
+      await new Promise(r => setTimeout(r, 350));
+    }
+  } catch (e) { if (nr === pruefNr) { $("fund").textContent = e.message; $("fund").className = "fund fehler"; $("streifen").replaceChildren(); } return; }
+  const eins = datum(fund.von) === datum(fund.bis);
+  $("fund").textContent = `${zahl(fund.videos)} ${fund.videos === 1 ? "Video" : "Videos"} (${uhr(fund.sekunden)})${fund.fotos ? ` und ${zahl(fund.fotos)} Fotos` : ""}, `
+    + (eins ? datum(fund.von) : `${datum(fund.von)} bis ${datum(fund.bis)}`);
+  if (fund.gb_frei < fund.gb_offen + 5) {
+    $("fund").className = "fund fehler";
+    $("fund").textContent += `. Auf dem Laufwerk sind nur ${zahl(fund.gb_frei)} GB frei, nötig sind rund ${zahl(fund.gb_offen + 5)} GB.`;
+  }
+  streifen(fund.bilder);
+  const offen = fund.filme.find(f => f.stand !== "fertig");
+  $("filme").replaceChildren(bau("option", {value: "", textContent: "Neuen Film beginnen"}),
+    ...fund.filme.map(f => bau("option", {value: f.name, textContent: `${f.name}: ${f.stand === "fertig" ? "fertig, ändern" : "fortsetzen"}`})));
+  $("f-filme").hidden = !fund.filme.length;
+  $("filme").value = offen ? offen.name : "";
+  waehleFilm();
+}
+function waehleFilm() {
+  const f = fund.filme.find(f => f.name === $("filme").value);
+  if (f) setze({...vorgaben, ...f.angaben, film: f.name});
+  else { $("film").value = fund.freier_name; rechne(); }
+  $("starten").textContent = f ? (f.stand === "fertig" ? "Film neu erstellen" : "Film fortsetzen") : "Film erstellen";
+}
+async function starte(a, quelle, mehr = {}) {
+  stand = await api("/api/starten", {...mehr, angaben: a, quelle, schluessel: $("schluessel").value});
+  zeige("arbeit"); male();
+}
+$("s-angaben").onsubmit = async e => {
+  e.preventDefault(); $("meldung").textContent = ""; $("starten").disabled = true;
+  try { await starte(angaben(), $("quelle").value); } catch (x) { $("meldung").textContent = x.message; }
+  $("starten").disabled = !fund;
+};
+$("s-angaben").addEventListener("input", e => { if (e.target.id !== "quelle") rechne(); });
+$("filme").onchange = waehleFilm;
+$("quelle").onchange = () => pruefe(true);
+
+/* Ordner wählen */
+let dOrt = null;
+async function blaettere(pfad) {
+  try { dOrt = await api(`/api/ordner?pfad=${encodeURIComponent(pfad)}`); }
+  catch (e) { $("d-fund").textContent = e.message; $("d-fund").className = "fund fehler"; return; }
+  $("d-pfad").textContent = dOrt.pfad || "Dieser PC"; $("d-oben").disabled = dOrt.oben === null; $("d-ok").disabled = !dOrt.videos;
+  $("d-fund").className = "fund";
+  $("d-fund").textContent = !dOrt.pfad ? "" : dOrt.videos ? `${zahl(dOrt.videos)} Videos und ${zahl(dOrt.fotos)} Fotos in diesem Ordner` : "In diesem Ordner liegen keine Videos.";
+  $("d-liste").replaceChildren(...dOrt.ordner.map(o => { const b = bau("button", {type: "button", textContent: o.name}); b.onclick = () => blaettere(o.pfad); return bau("li", {}, b); }));
+  $("d-liste").scrollTop = 0;
+}
+$("waehlen").onclick = async () => { $("dialog").showModal(); await blaettere($("quelle").value.trim()); if (!dOrt) blaettere(""); };
+$("d-oben").onclick = () => blaettere(dOrt?.oben ?? "");
+$("d-ab").onclick = () => $("dialog").close();
+$("d-ok").onclick = () => { $("dialog").close(); $("quelle").value = dOrt.pfad; pruefe(true); };
+
+/* Arbeitsgang */
+function zeige(was) {
+  ansicht = was;
+  for (const s of ["angaben", "arbeit", "kontrolle", "fertig"]) { $("s-" + s).hidden = s !== was; }
+  if (was !== "kontrolle") { $("vorfuehrung").hidden = true; $("vorfuehrung").removeAttribute("src"); $("vorfuehrung").load(); }
+  $("titelei").hidden = was === "arbeit" || was === "kontrolle"; $("untertext").textContent = "";
+  if (was !== "arbeit") document.title = "Reisefilm";
+  $("streifen").hidden = was !== "angaben";
+}
+function male() {
+  const s = stand, laeuft = s.zustand === "laeuft";
+  if (s.zustand === "fertig") { maleErgebnis(); return; }
+  if (s.zustand === "wartet") { maleKontrolle(); return; }
+  if (ansicht === "kontrolle") zeige("arbeit");
+  $("a-titel").textContent = laeuft ? "Dein Film entsteht" : s.zustand === "angehalten" ? "Angehalten" : "Es geht nicht weiter";
+  $("a-meldung").hidden = laeuft || !s.meldung; if ($("a-meldung").textContent !== s.meldung) $("a-meldung").textContent = s.meldung;
+  $("a-dauer").textContent = uhr(s.dauer); $("a-kosten").textContent = `${zahl(s.kosten, 2)} USD`;
+  const liste = $("route");
+  if (!liste.children.length) liste.replaceChildren(...s.schritte.map(x => bau("li", {}, bau("div", {className: "kopf"}, bau("b", {textContent: x.name}), bau("span", {className: "zeit"})),
+    bau("progress", {max: 1, hidden: true}), bau("div", {className: "text"}))));
+  s.schritte.forEach((x, i) => {
+    const li = liste.children[i], [kopf, balken, text] = li.children, aktiv = x.stand === "laeuft";
+    li.className = x.stand; if (aktiv) li.ariaCurrent = "step"; else li.removeAttribute("aria-current");
+    kopf.lastChild.textContent = aktiv && x.rest != null ? `noch rund ${x.rest < 90 ? "1 min" : zahl(x.rest / 60) + " min"}` : x.dauer >= 1 ? uhr(x.dauer) : "";
+    balken.hidden = !(aktiv && x.von); if (x.von) { balken.value = x.nr / x.von; balken.ariaLabel = x.name; }
+    text.textContent = aktiv && x.von ? `${x.nr} von ${x.von}` : x.text;
+    if (aktiv) {
+      document.title = `${i + 1} von ${s.schritte.length}: ${x.name}`;
+      // Ohne Clip (Kommentar, Titel) steht unter dem Bild, woran gerade gearbeitet wird
+      const clip = /\.(mp4|mov|jpe?g)(:|$)/i.test(x.text);
+      if (!clip) $("untertext").textContent = x.von ? x.text.replace(/^\d+:[\d.]+\s+/, "") : "";
+    }
+  });
+  if (Date.now() - bildWechsel > 3500 && s.bild && s.bild !== gezeigt) {
+    // Bild und Text wechseln zusammen, sonst passt der Satz nicht zur Aufnahme
+    bildWechsel = Date.now(); zeigeBild(s.bild);
+    $("untertext").textContent = /^FEHLER/.test(s.bildtext) ? "" : s.bildtext;
+  }
+  const p = $("protokoll"), unten = p.scrollTop + p.clientHeight > p.scrollHeight - 30;
+  p.textContent = s.protokoll.join("\n"); if (unten) p.scrollTop = p.scrollHeight;
+  $("anhalten").hidden = !laeuft; $("weiter").hidden = $("zurueck").hidden = laeuft; $("a-hilfe").hidden = !laeuft;
+}
+$("anhalten").onclick = async () => { $("anhalten").disabled = true; try { await api("/api/anhalten", {}); } finally { $("anhalten").disabled = false; } };
+$("weiter").onclick = async () => { try { await starte(stand.angaben, stand.quelle); } catch (e) { $("a-meldung").hidden = false; $("a-meldung").textContent = e.message; } };
+async function zuAngaben(neu) {
+  const alt = stand; stand = null; zeige("angaben"); $("quelle").value = alt.quelle; gezeigt = "";
+  await pruefe(true);
+  if (!fund) return;
+  if (neu) { $("filme").value = ""; setze({titel: "", untertitel: ""}); waehleFilm(); }
+  else {
+    setze(alt.angaben);
+    if (fund.filme.some(f => f.name === alt.angaben.film)) $("filme").value = alt.angaben.film;
+  }
+}
+$("zurueck").onclick = () => zuAngaben(false);
+
+/* Foto-Clips prüfen */
+let weg = new Set(), kFotos = null, kText = "", kFilm = "";
+async function maleKontrolle() {
+  if (ansicht !== "kontrolle") {
+    zeige("kontrolle"); kFotos = null; kText = kFilm = ""; $("k-fotos").replaceChildren(); $("k-meldung").textContent = "";
+    document.title = "Fotos und Selfies prüfen: Reisefilm";
+  }
+  let neu;
+  try { neu = await api("/api/fotos"); } catch (e) { if (ansicht === "kontrolle" && stand.zustand === "wartet") $("k-meldung").textContent = e.message; return; }
+  if (ansicht !== "kontrolle" || JSON.stringify(neu) === kText) return;
+  if (!kFotos) weg = new Set(neu.fotos.filter(f => f.da && !f.dabei).map(f => f.name));
+  kText = JSON.stringify(neu); kFotos = neu.fotos;
+  $("k-meldung").textContent = "";
+  $("k-offen").replaceChildren(...neu.offen.map(o => {
+    if (!o.lesbar) return bau("p", {className: "hinweis", textContent: `${o.name} lässt sich noch nicht lesen. Vielleicht wird der Clip noch kopiert.`});
+    const s = bau("select", {ariaLabel: `Foto zu ${o.name}`}, bau("option", {value: "", textContent: "Foto wählen ..."}),
+      ...neu.fotos.map(f => bau("option", {value: f.name, textContent: `${f.motiv} (${f.datei})`})));
+    s.onchange = () => kVersuch(async () => { await api("/api/zuordnen", {clip: o.name, foto: s.value}); await maleKontrolle(); });
+    return bau("div", {className: "hinweis"}, `Zu welchem Foto gehört ${o.name}? Ohne Antwort kommt der Clip nicht in den Film.`, s);
+  }));
+  const oben = document.activeElement?.closest("#k-fotos li")?.dataset.name, art = document.activeElement?.tagName;
+  const fort = neu.fotos.filter(f => !f.da).length;
+  $("k-geloescht").textContent = fort ? `${fort === 1 ? "1 Clip ist" : `${zahl(fort)} Clips sind`} im Ordner gelöscht und ${fort === 1 ? "fehlt" : "fehlen"} im Film. Aus dem Papierkorb zurückgeholt, ${fort === 1 ? "erscheint er" : "erscheinen sie"} hier wieder.` : "";
+  const zeile = f => {
+    const bild = bau("button", {type: "button", title: "Clip ansehen", ariaLabel: `${f.motiv} ansehen`}, bau("img", {src: bildUrl(f.foto, 320), alt: ""}));
+    const haken = bau("input", {type: "checkbox", checked: !weg.has(f.name)});
+    const li = bau("li", {}, bild, bau("div", {}, bau("b", {textContent: f.motiv || f.datei}),
+      bau("small", {}, `${datum(f.zeit)}, ${zahl(f.sekunden, Math.round(f.sekunden * 10) % 10 ? 1 : 0)} s, `, bau("span", {className: f.eigener ? "eigen" : "", textContent: f.eigener ? "dein Clip" : f.video ? `${f.art} aus Video` : "Kamerafahrt"}), f.schwach && !f.eigener ? ", eher schwach" : ""),
+      bau("label", {className: "haken"}, haken, "Im Film")));
+    li.dataset.name = f.name; li.className = haken.checked ? "" : "weg";
+    bild.onclick = () => fuehreVor(f);
+    haken.onchange = () => { if (haken.checked) weg.delete(f.name); else weg.add(f.name); li.className = haken.checked ? "" : "weg"; kSumme(); };
+    return li;
+  };
+  const gruppe = (name, liste) => {
+    if (!liste.length) return [];
+    const knopf = bau("button", {type: "button"}), ul = bau("ul", {className: "fotos"}, ...liste.map(zeile));
+    knopf.beschrifte = () => knopf.textContent = liste.every(f => weg.has(f.name)) ? "Alle ankreuzen" : "Alle abwählen";
+    knopf.onclick = () => { const an = liste.every(f => weg.has(f.name));
+      for (const k of ul.querySelectorAll("input")) if (k.checked !== an) k.click(); };
+    return [bau("div", {className: "gruppe"}, bau("h2", {textContent: `${name} (${liste.length})`}), knopf), ul];
+  };
+  const da = neu.fotos.filter(f => f.da);
+  $("k-fotos").replaceChildren(...gruppe("Selfies und Porträts", da.filter(f => f.art)), ...gruppe("Fotos", da.filter(f => !f.art)));
+  if (oben) $("k-fotos").querySelector(`li[data-name="${CSS.escape(oben)}"] ${art === "INPUT" ? "input" : "button"}`)?.focus();
+  // Was gerade läuft, läuft weiter, ausser es wurde soeben ersetzt
+  const zuletzt = kFotos.find(f => f.name === kFilm?.name);
+  if (!zuletzt) { const erst = da.find(f => f.art) || da[0]; if (erst) fuehreVor(erst); }
+  else if (zuletzt.da && zuletzt.stand !== kFilm.stand) fuehreVor(zuletzt); else markiere();
+  kSumme();
+}
+function fuehreVor(f) {
+  kFilm = f; $("vorfuehrung").hidden = false;
+  $("vorfuehrung").src = `/video?marke=${encodeURIComponent(marke)}&pfad=${encodeURIComponent(f.clip)}&stand=${encodeURIComponent(f.stand)}`;
+  $("vorfuehrung").play().catch(() => {});
+  markiere();
+}
+function markiere() { for (const li of $("k-fotos").querySelectorAll("li")) li.firstChild.ariaPressed = String(li.dataset.name === kFilm?.name); }
+function kSumme() {
+  const da = kFotos.filter(f => f.da), drin = da.filter(f => !weg.has(f.name));
+  const zeit = drin.reduce((s, f) => s + f.sekunden, 0), film = stand.angaben.minuten * 60;
+  $("k-summe").textContent = `${drin.length} von ${da.length}, ${uhr(zeit)} von ${uhr(film)} min`;
+  $("k-platz").className = zeit > film / 2 ? "warnung" : "hilfe";
+  $("k-platz").textContent = zeit > film * .8 ? "So wird der Film länger als gewünscht. Wähle Aufnahmen ab, sonst bleibt für andere Szenen kaum Platz."
+    : zeit > film / 2 ? `Für alle anderen Szenen bleiben nur ${uhr(film - zeit)} min.` : "";
+  for (const k of document.querySelectorAll(".gruppe button")) k.beschrifte();
+}
+const kVersuch = async tu => { $("k-meldung").textContent = ""; try { await tu(); } catch (e) { $("k-meldung").textContent = e.message; } };
+$("k-ordner").onclick = () => kVersuch(() => api("/api/oeffnen", {was: "fotos"}));
+$("k-netz").onclick = () => kVersuch(() => api("/api/oeffnen", {was: "flow"}));
+$("k-halt").onclick = () => kVersuch(() => api("/api/anhalten", {}));
+$("k-weiter").onclick = async () => {
+  $("k-weiter").disabled = true;
+  await kVersuch(async () => { await api("/api/weiter", {weg: [...weg]}); stand = await api("/api/stand"); male(); });
+  $("k-weiter").disabled = false;
+};
+$("e-fotos").onclick = () => fehlerAn(() => starte(stand.angaben, stand.quelle, {fotos_zeigen: true}));
+
+/* Ergebnis */
+function maleErgebnis() {
+  if (ansicht === "fertig") return;
+  zeige("fertig");
+  const e = stand.ergebnis;
+  zeigeTitel(e.titel, e.untertitel);
+  $("e-satz").textContent = `${zahl(e.clips)} Szenen${(e.fotos || e.selfies) ? `, davon ${[e.fotos && `${zahl(e.fotos)} Fotos`, e.selfies && `${zahl(e.selfies)} Selfies und Porträts`].filter(Boolean).join(" und ")}` : ""}, ${uhr(e.sekunden)} Minuten. Entstanden in ${uhr(stand.dauer)}, Kosten dieses Laufs ${zahl(stand.kosten, 2)} USD.`;
+  $("e-meldung").textContent = "";
+  $("e-hinweise").replaceChildren(...stand.hinweise.map(h => bau("p", {className: "hinweis", textContent: h})));
+  const spur = (name, was, ziel) => { const k = bau("button", {className: "zweit", type: "button", textContent: "Öffnen", ariaLabel: `${name} öffnen`}); k.onclick = () => oeffne(ziel); return bau("li", {}, bau("div", {}, bau("b", {textContent: name}), bau("small", {textContent: was})), k); };
+  $("spuren").replaceChildren(...[
+    spur("Szenen", "Ordner Szenen_Zuschnitt: alle markieren und auf Videospur 1 ziehen", "szenen"),
+    spur("Titelspur", "Titelspur.mov auf eine eigene Videospur darüber", "titel"),
+    e.kommentar && spur("Kommentar", "Kommentar.wav auf eine eigene Tonspur", "film")].filter(Boolean));
+  $("e-suno").textContent = e.suno; $("e-suno-hinweis").textContent = e.suno_hinweis;
+  $("b-kommentar").hidden = !e.kommentar; $("e-fotos").hidden = !e.fotos && !e.selfies;
+  $("e-orte").hidden = !e.orte.length;
+  $("orte").replaceChildren(...e.orte.map(o => bau("div", {className: "ort"}, bau("img", {src: bildUrl(o.bild, 240), alt: ""}),
+    bau("div", {}, bau("input", {type: "text", value: o.ort === "unbekannt" ? "" : o.ort, placeholder: "Ort", ariaLabel: "Ort"}), bau("input", {type: "text", value: o.stadt, placeholder: "Stadt", ariaLabel: "Stadt"}),
+      bau("small", {textContent: `${datum(o.zeit.slice(0, 19))}, ${o.zeit.slice(11, 16)} Uhr. ${o.sicherheit === "sicher" ? "Eingetragen" : o.sicherheit === "wahrscheinlich" ? "Wahrscheinlich" : "Unsicher"}: ${o.beleg}`})))));
+  if (stand.bild) zeigeBild(stand.bild);
+  else if (e.orte[0]) zeigeBild(e.orte[0].bild);
+}
+const fehlerAn = async tu => { $("e-meldung").textContent = ""; try { await tu(); } catch (x) { $("e-meldung").textContent = x.message; } };
+const oeffne = was => fehlerAn(() => api("/api/oeffnen", {was}));
+for (const k of document.querySelectorAll("[data-oeffne]")) k.onclick = () => oeffne(k.dataset.oeffne);
+$("kopieren").onclick = () => fehlerAn(async () => { await navigator.clipboard.writeText($("e-suno").textContent); $("kopieren").textContent = "Kopiert"; setTimeout(() => $("kopieren").textContent = "Prompt kopieren", 1800); });
+$("nochmal").onclick = () => fehlerAn(() => starte(stand.angaben, stand.quelle));
+$("neuer").onclick = () => zuAngaben(true);
+$("orte-sichern").onclick = () => fehlerAn(async () => {
+  await api("/api/korrigieren", {orte: stand.ergebnis.orte.map((o, i) => { const [ort, stadt] = $("orte").children[i].querySelectorAll("input"); return {datei: o.datei, ort: ort.value, stadt: stadt.value}; })});
+  await starte(stand.angaben, stand.quelle);
+});
+
+/* Start und Takt */
+(async () => {
+  const s = await api("/api/start");
+  vorgaben = s.vorgaben;
+  $("modell").append(...s.modelle.map((m, i) => bau("option", {value: m, textContent: i ? `${m} (günstiger)` : `${m} (besser)`})));
+  $("f-schluessel").hidden = s.schluessel; $("schluessel-name").textContent = s.schluessel_name;
+  $("quelle").value = s.quelle; setze(vorgaben);
+  if (s.auftrag) { stand = s.auftrag; zeige("arbeit"); male(); }
+  else { zeige("angaben"); pruefe(); }
+  const takt = async () => {
+    try { const neu = await api("/api/stand"); if (stand && neu && ansicht !== "fertig") { stand = neu; male(); } document.body.inert = false; }
+    catch { if (ansicht === "arbeit") { $("a-meldung").hidden = false; $("a-meldung").textContent = "Das Programm antwortet nicht mehr. Bitte neu starten, die fertige Arbeit ist gespeichert."; } }
+    setTimeout(takt, 1000);
+  };
+  takt();
+})();
+</script>
+</body>
+</html>

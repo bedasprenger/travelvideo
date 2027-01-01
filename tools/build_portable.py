@@ -13,6 +13,7 @@ eine mit PyInstaller gebaute exe wird dagegen gern als verdächtig gemeldet.
   python tools/build_portable.py stimmprobe
   python tools/build_portable.py 05_kommentar
   python tools/build_portable.py 06_titel
+  python tools/build_portable.py reisefilm
 """
 import argparse
 import hashlib
@@ -41,6 +42,16 @@ pause
 exit /b %CODE%
 """
 
+# pythonw.exe öffnet kein schwarzes Fenster; die Oberfläche erscheint in Edge
+START_FENSTER = r"""@echo off
+if not exist "%~dp0programm\pythonw.exe" (
+  echo Bitte zuerst die ganze ZIP-Datei entpacken: Rechtsklick, "Alle extrahieren".
+  pause
+  exit /b 1
+)
+start "" "%~dp0programm\pythonw.exe" -X utf8 "%~dp0programm\@NAME@.py"
+"""
+
 LIESMICH = """@TITEL@
 
 1. Diese ZIP-Datei ganz entpacken (Rechtsklick, "Alle extrahieren").
@@ -55,6 +66,7 @@ TITEL = {"01_split": "01_split: Clips verlustfrei teilen",
          "04_route": "04_route: Reiseroute aus den Aufnahmen ermitteln",
          "05_kommentar": "05_kommentar: Kommentar sprechen und als Tonspur speichern",
          "06_titel": "06_titel: Durchsichtige Titelspur fuer den Film bauen",
+         "reisefilm": "Reisefilm: Das Gesamtprogramm mit Fenster",
          "stimmprobe": "stimmprobe: Hoermuster fuer den Kommentar erzeugen"}
 SCHLUESSEL = ("Der Gemini-Schluessel muss in der Umgebungsvariable "
               "GEMINI_API_KEY_TRAVELVIDEO stehen.\n")
@@ -70,12 +82,21 @@ ZUSATZ = {"02_select": SCHLUESSEL,
                       "Ergebnis: Titelspur.mov daneben, genau so lang wie der Film.\n"
                       "Fehlt ffmpeg, bietet das Programm an, es selbst zu holen.\n"
                       "Schrift: EB Garamond, SIL Open Font License (programm\\EBGaramond-OFL.txt).\n",
+          "reisefilm": SCHLUESSEL + "Fehlt ffmpeg, holt das Programm es selbst (68 MB).\n\n"
+                       "Ordner waehlen, Angaben machen, \"Film erstellen\". Alles zu einem Film liegt\n"
+                       "danach in einem eigenen Unterordner. Das Fenster darf waehrend der Arbeit\n"
+                       "zugehen; ein neuer Doppelklick holt es zurueck.\n"
+                       "Ortsliste: GeoNames (geonames.org), CC BY 4.0.\n"
+                       "Schrift: EB Garamond, SIL Open Font License (programm\\EBGaramond-OFL.txt).\n",
           "stimmprobe": SCHLUESSEL + "Die Hoermuster liegen danach im Ordner Stimmproben.\n"}
 # Benutzte Dateien aus scripts/, die ins Paket gehören
 WEITERE = {"03_trim": ["02_select.py"], "04_route": ["02_select.py", "orte.csv.gz"],
            "stimmprobe": ["02_select.py"], "05_kommentar": ["02_select.py", "stimmprobe.py"],
            "06_titel": ["05_kommentar.py", "stimmprobe.py", "02_select.py", "EBGaramond-SemiBold.ttf",
-                        "EBGaramond-OFL.txt"]}
+                        "EBGaramond-OFL.txt"],
+           "reisefilm": ["oberflaeche.html", "01_split.py", "02_select.py", "03_trim.py", "04_route.py",
+                         "05_kommentar.py", "06_titel.py", "07_texte.py", "08_selfies.py", "09_fotos.py",
+                         "stimmprobe.py", "orte.csv.gz", "EBGaramond-SemiBold.ttf", "EBGaramond-OFL.txt"]}
 PAKETLISTE = {"03_trim": "02_select", "04_route": "02_select",
               "stimmprobe": "02_select", "05_kommentar": "02_select"}  # gleiche Pakete, also dieselbe Liste
 
@@ -117,11 +138,11 @@ def hauptteil() -> None:
         def lege_ab(ziel: str, inhalt: bytes) -> None:
             z.writestr(f"{name}/{ziel}", inhalt)
 
-        lege_ab(f"{name} starten.cmd", text(START))
+        lege_ab(f"{name} starten.cmd", text(START_FENSTER if name == "reisefilm" else START))
         lege_ab("LIESMICH.txt", text(LIESMICH + ZUSATZ.get(name, "")))
         for skript in (f"{name}.py", *WEITERE.get(name, [])):
             lege_ab(f"programm/{skript}", (WURZEL / "scripts" / skript).read_bytes())
-        for datei in DATEIEN:
+        for datei in (*DATEIEN, *(["pythonw.exe"] if name == "reisefilm" else [])):
             lege_ab(f"programm/{datei}", quelle.read(f"tools/{datei}"))
         lege_ab("programm/python312.zip", bibliothek.getvalue())
         # Nur die mitgelieferte Bibliothek benutzen, kein anderes Python auf dem PC

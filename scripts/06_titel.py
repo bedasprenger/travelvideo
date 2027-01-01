@@ -84,22 +84,41 @@ def lies_clips(ffprobe: str, ordner: Path) -> list[dict]:
     if not dateien:
         raise Abbruch(f"Keine Clips in {ordner}. Zuerst 03_trim laufen lassen.")
 
-    def lies(datei: Path) -> tuple[str, int]:
+    def lies(datei: Path) -> tuple[str, int, float]:
         strom = json.loads(s2.starte([
             ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-            "stream=r_frame_rate,nb_frames", "-of", "json", str(datei)]))["streams"][0]
-        return strom["r_frame_rate"], int(strom["nb_frames"])
+            "stream=r_frame_rate,nb_frames,duration", "-of", "json",
+            str(datei)]))["streams"][0]
+        bilder, rate = int(strom["nb_frames"]), strom["r_frame_rate"]
+        dauer = float(strom.get("duration") or s2.lies_dauer(ffprobe, datei))
+        if abs(bruch(rate) * dauer - bilder) > 1.5:
+            rate = ""  # variable Bildrate (Smartphone): Bilder zählen hilft hier nicht
+        return rate, bilder, dauer
 
     with ThreadPoolExecutor(8) as pool:
         werte = list(pool.map(lies, dateien))
-    raten = {r for r, _ in werte}
-    if len(raten) > 1:
-        raise Abbruch(f"Die Clips haben verschiedene Bildraten: {', '.join(sorted(raten))}")
-    clips, stelle = [], 0
-    for datei, (rate, bilder) in zip(dateien, werte):
-        clips.append({"datei": datei, "rate": rate, "von": stelle, "bis": stelle + bilder})
-        stelle += bilder
+    raten = {r for r, _, _ in werte}
+    clips, stelle, sekunden = [], 0, 0.0
+    if len(raten) == 1 and "" not in raten:
+        for datei, (rate, bilder, _) in zip(dateien, werte):
+            clips.append({"datei": datei, "rate": rate, "von": stelle, "bis": stelle + bilder})
+            stelle += bilder
+        return clips
+    # Verschiedene oder variable Bildraten: Die Titelspur läuft mit fester Rate, gezählt wird
+    # nach der Zeit. So summieren sich die Rundungen nicht auf.
+    print("Hinweis: Die Clips haben verschiedene oder variable Bildraten. Die Titelspur "
+          "richtet sich nach der Laufzeit.")
+    for datei, (_, _, dauer) in zip(dateien, werte):
+        sekunden += dauer
+        bis = round(sekunden * bruch(RATE))
+        clips.append({"datei": datei, "rate": RATE, "von": stelle, "bis": bis})
+        stelle = bis
     return clips
+
+
+def bruch(rate: str) -> float:
+    zaehler, nenner = map(int, rate.split("/"))
+    return zaehler / nenner if nenner else 0.0
 
 
 def lies_datum(text: str) -> str:
@@ -170,19 +189,14 @@ def lies_sprechzeiten(datei: Path) -> list[tuple[float, float]]:
     return saetze
 
 
-def entwurf(route: Path, clips: list[dict], bildrate: float) -> str:
-    """Schlägt Titel.txt aus der Route vor: ein Eintrag pro Station, unsichere nur mit Datum."""
-    if not route.exists():
-        raise Abbruch(f"Weder {TEXTDATEI} noch {route.name} gefunden. Zuerst 04_route laufen lassen.")
+def finde_abschnitte(route: Path, clips: list[dict]) -> list[list]:
+    """Ordnet die Clips den Stationen der Route zu: [Station, erstes Bild, letztes Bild]."""
     stationen = json.loads(route.read_text("utf-8"))["stationen"]
     zu_station = {Path(name).stem: s for s in stationen for name in s["dateien"]}
 
-    def zeit(bild: int) -> str:
-        return k5.zeige_zeit(bild / bildrate)
-
     abschnitte = []
     for c in clips:
-        stamm = re.sub(r"_part\d+$", "", c["datei"].stem)
+        stamm = re.sub(r"(_part\d+)?(_(Foto|Selfie))?$", "", c["datei"].stem, count=1)  # von 01 und 09
         s = zu_station.get(stamm) or next(
             (s for name, s in zu_station.items() if stamm.endswith("_" + name)), None)
         if not s:
@@ -193,20 +207,41 @@ def entwurf(route: Path, clips: list[dict], bildrate: float) -> str:
             abschnitte.append([s, c["von"], c["bis"]])
     if not abschnitte:
         raise Abbruch(f"{route.name} passt nicht zu den Clips. 04_route neu laufen lassen.")
+    return abschnitte
+
+
+def ortsname(s: dict) -> str:
+    """Ort und Stadt; bei wahrscheinlichen Stationen nur die Stadt, bei unsicheren nichts."""
+    if s["sicherheit"] == "sicher":
+        return ", ".join(dict.fromkeys(t for t in (s["ort"], s["stadt"]) if t))
+    return s["stadt"] if s["sicherheit"] == "wahrscheinlich" else ""
+
+
+def entwurf(route: Path, clips: list[dict], bildrate: float, titel: str = "",
+            untertitel: str = "") -> str:
+    """Schlägt Titel.txt aus der Route vor: ein Eintrag pro Station, unsichere nur mit Datum."""
+    if not route.exists():
+        raise Abbruch(f"Weder {TEXTDATEI} noch {route.name} gefunden. Zuerst 04_route laufen lassen.")
+    abschnitte = finde_abschnitte(route, clips)
+
+    def zeit(bild: int) -> str:
+        return k5.zeige_zeit(bild / bildrate)
 
     ende = clips[-1]["bis"]
     staedte = [s["stadt"] or s["land"] or s["ort"] for s, _, _ in abschnitte]
     tage = [datetime.fromisoformat(s["von"]).date() for s, _, _ in abschnitte]
     gross = staedte[0] if staedte[0] == staedte[-1] else f"{staedte[0]} – {staedte[-1]}"
-    zeilen = [f"0:00.5 | {k5.zeige_zeit(min(7.0, ende / bildrate / 3))} | Titel | {gross} | "
-              f"{MONATE[tage[0].month - 1]} {tage[0].year}"]
-    letzter = None
+    titel = " ".join(titel.replace("|", " ").split()) or gross
+    untertitel = (" ".join(untertitel.replace("|", " ").split())
+                  or f"{MONATE[tage[0].month - 1]} {tage[0].year}")
+    zeilen = [f"0:00.5 | {k5.zeige_zeit(min(7.0, ende / bildrate / 3))} | Titel | {titel} | "
+              f"{untertitel}"]
+    letzter = letzter_ort = None
     for (s, von, bis), tag in zip(abschnitte, tage):
-        teile = [t for t in (s["ort"], s["stadt"]) if t]
-        ort = ", ".join(dict.fromkeys(teile)) if s["sicherheit"] == "sicher" else ""
-        if not ort and tag == letzter:
+        ort = ortsname(s).replace("|", " ")
+        if tag == letzter and ort in ("", letzter_ort):
             continue
-        letzter = tag
+        letzter, letzter_ort = tag, ort
         zeilen.append(f"{zeit(von)} | {zeit(bis)} | {tag.day}.{tag.month}.{tag.year} | {ort}")
     zeilen.append(f"{zeit(max(0, ende - round(6 * bildrate)))} | {zeit(ende)} | Titel | Ende | "
                   f"{schreibe_datum(tage[0])} – {schreibe_datum(tage[-1])}")
@@ -382,8 +417,7 @@ def schreibe_spur(ffmpeg: str, plan: list[dict], hoehe: int, gesamt: int, rate: 
 def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     clips = lies_clips(ffprobe, basis / k5.EINGANG)
     rate, gesamt = clips[0]["rate"], clips[-1]["bis"]
-    zaehler, nenner = map(int, rate.split("/"))
-    bildrate = zaehler / nenner
+    bildrate = bruch(rate)
     print(f"Film:  {len(clips)} Clips, {k5.zeige_zeit(gesamt / bildrate)} min, {gesamt} Bilder")
 
     ordner = basis / ORDNER

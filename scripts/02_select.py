@@ -49,11 +49,14 @@ STANDARDMODELL = "gemini-helium"  # günstiger: --modell gemini-3.5-flash-lite
 PREISE = {"gemini-helium": (1.50, 7.50), "gemini-3.5-flash-lite": (0.30, 2.50)}
 
 ENDUNGEN = {".mp4", ".mov"}
+# Ohne dies blitzt für jeden ffmpeg-Aufruf ein Fenster auf, wenn das Gesamtprogramm selbst keines hat
+VERSTECKT = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 EINGANG = "Vorbereitet"
 AUSGANG = "Szenen_Auswahl"
 # Liegen bewusst neben "Szenen_Auswahl": Dort soll Strg+A nur Clips erfassen.
 SPEICHERDATEI = "Auswahl_Bewertung.json"
 TABELLE = "Auswahl_Bewertung.xlsx"
+KOPIENLISTE = "Auswahl_Kopien.json"  # nur mit --ziel
 STANDARDORDNER = Path(r"E:\Videoquelle")
 
 STANDARD_MINUTEN = 30.0
@@ -171,7 +174,7 @@ def starte(befehl: list[str]) -> str:
     """Führt ffmpeg/ffprobe aus und liefert die Ausgabe, sonst ClipFehler."""
     ergebnis = subprocess.run(
         befehl, stdin=subprocess.DEVNULL, capture_output=True,
-        encoding="utf-8", errors="replace",
+        encoding="utf-8", errors="replace", **VERSTECKT,
     )
     if ergebnis.returncode != 0:
         zeilen = ergebnis.stderr.strip().splitlines()
@@ -227,10 +230,7 @@ class Gemini:
             generation_config={"thinking_level": denken},
             store=False,  # Anfrage und Antwort nicht bei Google aufbewahren
         )
-        if antwort.usage:
-            self.token[0] += antwort.usage.total_input_tokens or 0
-            self.token[1] += ((antwort.usage.total_output_tokens or 0)
-                              + (antwort.usage.total_thought_tokens or 0))
+        self.zaehle(antwort.usage)
         try:
             daten = json.loads(antwort.output_text or "")
         except json.JSONDecodeError:
@@ -238,6 +238,16 @@ class Gemini:
         if not isinstance(daten, dict):
             raise ClipFehler(f"keine verwertbare Antwort von Gemini (Status: {antwort.status})")
         return daten
+
+    def zaehle(self, verbrauch) -> None:
+        if not verbrauch:
+            return
+        ein = verbrauch.total_input_tokens or 0
+        aus = (verbrauch.total_output_tokens or 0) + (verbrauch.total_thought_tokens or 0)
+        self.token[0] += ein
+        self.token[1] += aus
+        preis_ein, preis_aus = PREISE.get(self.modell, (0, 0))
+        melde_kosten((ein * preis_ein + aus * preis_aus) / 1e6)
 
     def bewerte(self, kopie: Path) -> dict:
         """Lädt die kleine Kopie hoch, lässt sie bewerten und löscht sie wieder."""
@@ -274,6 +284,13 @@ class Gemini:
 
     def kosten(self) -> str:
         return kostentext(self.modell, *self.token)
+
+
+def melde_kosten(usd: float) -> None:
+    """Meldet dem Gesamtprogramm jede bezahlte Anfrage sofort, auch wenn der Lauf später abbricht."""
+    if datei := os.environ.get("TRAVELVIDEO_KOSTENDATEI"):
+        with open(datei, "a", encoding="ascii") as f:
+            f.write(f"{usd:.6f}\n")
 
 
 def kostentext(modell: str, ein: float, aus: float) -> str:
@@ -648,6 +665,16 @@ def bestimme_szenen(gemini_holen, clips: list[dict], modell: str, speicher: dict
         clip["szene"] = nummern.get(str(nr), -nr)  # vergessene Clips: eigene Szene
 
 
+def lass_weg(kandidaten: list[dict], liste: str | None) -> list[dict]:
+    """Ohne die Clips, die der Film schon als Selfie zeigt oder die dort abgewählt wurden."""
+    try:
+        ohne = set(json.loads(Path(liste).read_text("utf-8")).get("ohne", [])) if liste else set()
+    except (OSError, ValueError):
+        return kandidaten
+    # Besteht eine Reise nur aus Selfies, bleibt es bei allen: Ohne Szenen gibt es keinen Film
+    return [c for c in kandidaten if c["datei"].name not in ohne] or kandidaten
+
+
 def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     eingang = basis / EINGANG
     if not eingang.is_dir():
@@ -708,6 +735,12 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
         print()
         fehler += bewerte_alle(gemini, ffmpeg, offen, args.modell, speicher, speicherdatei)
 
+    if args.nur_bewerten:
+        print(f"{sum(map(gueltig, clips))} von {len(clips)} Clips sind bewertet.")
+        if gemini:
+            print(f"Kosten dieses Laufs: {gemini.kosten()}")
+        return 1 if fehler else 0
+
     # Nur Clips mit einer Bewertung des gewählten Modells, damit Noten vergleichbar sind
     bewertet = []
     for c in clips:
@@ -720,14 +753,24 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     bestimme_szenen(gemini_holen, brauchbar, args.modell, speicher, speicherdatei)
 
     gut = [c for c in brauchbar if c["note"] >= args.mindestnote]
-    kandidaten = ohne_zweite_teile(gut, args.beide_teile)
+    kandidaten = lass_weg(ohne_zweite_teile(gut, args.beide_teile), args.ohne)
     ziel = args.minuten * 60
     auswahl = waehle_aus(kandidaten, ziel)
-    ausgang = basis / AUSGANG
-    speicher["kopiert"] = uebernehme(auswahl, eingang, ausgang, speicher["kopiert"])
-    speichere(speicherdatei, speicher)
+    if args.ziel:  # eigener Ordner je Film: Auswahl und Liste der Kopien gehören zusammen
+        ziel_basis = Path(args.ziel).resolve()
+        ziel_basis.mkdir(parents=True, exist_ok=True)
+        ausgang, merkdatei = ziel_basis / AUSGANG, ziel_basis / KOPIENLISTE
+        # Vorher merken, was kopiert wird: Sonst gälten Kopien nach einem Abbruch als fremd und
+        # blieben bei einer anderen Auswahl im Film liegen.
+        eigene = sorted({*lade_speicher(merkdatei)["kopiert"], *(zielname(c["datei"]) for c in auswahl)})
+        speichere(merkdatei, {"kopiert": eigene})
+        speichere(merkdatei, {"kopiert": uebernehme(auswahl, eingang, ausgang, eigene)})
+        tabelle = ziel_basis / TABELLE
+    else:
+        ausgang, tabelle = basis / AUSGANG, basis / TABELLE
+        speicher["kopiert"] = uebernehme(auswahl, eingang, ausgang, speicher["kopiert"])
+        speichere(speicherdatei, speicher)
 
-    tabelle = basis / TABELLE
     try:
         schreibe_tabelle(tabelle, bewertet, {c["datei"].name for c in auswahl})
     except PermissionError:
@@ -779,6 +822,9 @@ def main() -> int:
                              "diese Note hat; 11 = nie (Standard: 8)")
     parser.add_argument("--modell", default=STANDARDMODELL,
                         help=f"Standard: {STANDARDMODELL}, günstiger: gemini-3.5-flash-lite")
+    parser.add_argument("--ziel", help="Ordner für die Auswahl (Standard: der Quellordner)")
+    parser.add_argument("--ohne", help="JSON-Datei mit Clips, die nicht gewählt werden sollen")
+    parser.add_argument("--nur-bewerten", action="store_true", help="bewerten, aber noch nicht wählen")
     parser.add_argument("--neu", action="store_true",
                         help="gespeicherte Bewertungen ignorieren (kostet erneut)")
     parser.add_argument("--ja", action="store_true", help="ohne Rückfrage starten")
