@@ -122,6 +122,9 @@ pre { background: #fff; border: 1px solid var(--linie); border-radius: 5px; padd
 .fotos button img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fotos button::after { content: ""; position: absolute; left: 8px; bottom: 8px; border: solid transparent; border-width: 7px 0 7px 12px; border-left-color: #fff; filter: drop-shadow(0 0 3px #000); }
 .fotos button[aria-pressed=true] { box-shadow: 0 0 0 3px var(--rot); }
+.gruppe { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 9px; }
+.gruppe h2 { margin: 0; }
+.gruppe button { border: 0; background: none; padding: 3px 0; text-decoration: underline; text-underline-offset: 3px; }
 .fotos b { display: block; line-height: 1.3; }
 .fotos small { display: block; font-size: 13.5px; color: var(--leise); margin: 2px 0 5px; }
 .fotos .eigen { color: var(--rot-tief); font-weight: 600; }
@@ -188,13 +191,14 @@ dialog h2 { margin: 0 0 13px; }
         <div class="laenge"><label for="minuten"><b>Filmlänge</b></label><output id="minuten-zahl" for="minuten"></output></div>
         <input type="range" id="minuten" min="1" max="60" step="1">
       </div>
-      <fieldset><legend>Fotos im Film</legend>
+      <fieldset><legend>Fotos und Selfies im Film</legend>
         <div class="reihe">
-          <div><input type="number" id="fotos" min="0" max="200" aria-describedby="fotos-hilfe" aria-label="Höchstzahl Fotos"><p class="hilfe">Höchstzahl</p></div>
-          <div><input type="number" id="fotosekunden" min="1" max="20" step="0.5" aria-label="Sekunden je Foto"><p class="hilfe">Sekunden je Foto</p></div>
+          <div><input type="number" id="fotos" min="0" max="200" aria-describedby="fotos-hilfe" aria-label="Höchstzahl Fotos"><p class="hilfe">Fotos, höchstens</p></div>
+          <div><input type="number" id="fotosekunden" min="1" max="20" step="0.5" aria-label="Sekunden je Aufnahme"><p class="hilfe">Sekunden je Aufnahme</p></div>
         </div>
         <p class="hilfe" id="fotos-hilfe"></p>
-        <label class="haken" style="margin-top:9px"><input type="checkbox" id="kontrolle"><span>Anhalten, damit ich die Foto-Clips prüfen und ersetzen kann</span></label>
+        <label class="haken" style="margin-top:9px"><input type="checkbox" id="selfies"><span>Alle Selfies aus Fotos und Videos dazunehmen</span></label>
+        <label class="haken" style="margin-top:9px"><input type="checkbox" id="kontrolle"><span>Anhalten, damit ich Fotos und Selfies prüfen und ersetzen kann</span></label>
       </fieldset>
       <fieldset><legend>Gesprochener Kommentar</legend>
         <div class="wahl">
@@ -217,7 +221,6 @@ dialog h2 { margin: 0 0 13px; }
         </div>
         <div class="reihe">
           <div class="feld"><label for="mindestnote">Mindestnote (1 bis 10)</label><input type="number" id="mindestnote" min="1" max="10" step="0.5"></div>
-          <div class="feld"><label for="selfies">Anzahl Selfies</label><input type="number" id="selfies" min="0" max="200"></div>
         </div>
         <div class="feld"><label for="modell">Gemini-Modell</label><select id="modell"></select></div>
         <div class="feld"><label for="grenze">Kostengrenze (USD)</label><input type="number" id="grenze" min="0" max="1000" step="0.5">
@@ -251,21 +254,24 @@ dialog h2 { margin: 0 0 13px; }
   <!-- Foto-Clips prüfen -->
   <div id="s-kontrolle" style="display:contents" hidden>
     <div class="seite">
-      <h1>Deine Fotos im Film</h1>
-      <p>Jedes Foto ist jetzt ein kurzer Clip mit sanfter Kamerafahrt. Klicke auf ein Bild, um ihn anzusehen.</p>
-      <details id="k-flow" open><summary>Ein Foto selbst in Google Flow animieren</summary>
+      <h1>Fotos und Selfies</h1>
+      <p>Was angekreuzt ist, kommt nach Aufnahmezeit in den Film. Klicke auf ein Bild, um den Clip anzusehen. Was nicht hinein soll, wählst du ab oder löschst es im Ordner.</p>
+      <p class="hilfe" id="k-geloescht" style="margin:0 0 14px"></p>
+      <details id="k-flow"><summary>Selbst in Google Flow animieren</summary>
         <ol class="schritte">
           <li>In Flow „Video“ und „Frames“ wählen und das Foto aus dem Ordner als Startbild nehmen, im Querformat 16:9.</li>
           <li>Den fertigen Clip herunterladen und in denselben Ordner kopieren. Der Name ist egal.</li>
-          <li>Nach wenigen Sekunden steht hier beim Foto „dein Clip“. Er ersetzt die Kamerafahrt, ohne seinen Ton.</li>
+          <li>Nach wenigen Sekunden steht hier beim Foto „dein Clip“. Er ersetzt den bisherigen, ohne Ton.</li>
         </ol>
-        <div class="reihe" style="margin-bottom:18px"><button class="zweit" id="k-ordner" type="button" style="flex:1">Ordner öffnen</button><button class="zweit" id="k-netz" type="button" style="flex:1">Google Flow öffnen</button></div>
+        <button class="zweit" id="k-netz" type="button" style="margin-bottom:18px">Google Flow öffnen</button>
       </details>
+      <button class="zweit" id="k-ordner" type="button" style="width:100%;margin-bottom:18px">Ordner Foto_Clips öffnen</button>
       <div id="k-offen" role="status"></div>
-      <ul class="fotos" id="k-fotos"></ul>
+      <div id="k-fotos"></div>
     </div>
     <div class="fuss"><p id="k-meldung" class="warnung" role="alert"></p>
-      <div class="preis"><span>Fotos im Film</span><b id="k-summe"></b></div>
+      <p class="hilfe" id="k-platz" style="margin:0 0 9px"></p>
+      <div class="preis"><span>Im Film</span><b id="k-summe"></b></div>
       <button class="haupt" id="k-weiter">Weiter mit dem Film</button>
       <div class="reihe" style="margin-top:10px"><button class="zweit" id="k-halt" style="flex:1">Später weitermachen</button></div>
       <p class="hilfe">Danach laufen Schnitt, Kommentar, Titel und Suno-Prompt ohne weitere Fragen.</p></div>
@@ -291,7 +297,7 @@ dialog h2 { margin: 0 0 13px; }
       <div class="reihe"><button class="zweit" data-oeffne="kommentar" id="b-kommentar" style="flex:1">Kommentar</button><button class="zweit" data-oeffne="titeltext" style="flex:1">Titel</button><button class="zweit" id="nochmal" style="flex:1">Neu erstellen</button></div>
     </div>
     <div class="fuss"><p id="e-meldung" class="warnung" role="alert"></p><button class="haupt" data-oeffne="film">Filmordner öffnen</button>
-      <div class="reihe" style="margin-top:10px"><button class="zweit" id="e-fotos" style="flex:1">Fotos ändern</button><button class="zweit" id="neuer" style="flex:1">Weiterer Film</button></div></div>
+      <div class="reihe" style="margin-top:10px"><button class="zweit" id="e-fotos" style="flex:1">Fotos und Selfies ändern</button><button class="zweit" id="neuer" style="flex:1">Weiterer Film</button></div></div>
   </div>
 </main>
 
@@ -307,7 +313,7 @@ dialog h2 { margin: 0 0 13px; }
 "use strict";
 const marke = new URLSearchParams(location.search).get("marke");
 const $ = id => document.getElementById(id);
-const FELDER = ["titel", "untertitel", "minuten", "hinweis", "min", "max", "mindestnote", "selfies", "fotos", "fotosekunden", "modell", "grenze", "film"];
+const FELDER = ["titel", "untertitel", "minuten", "hinweis", "min", "max", "mindestnote", "fotos", "fotosekunden", "modell", "grenze", "film"];
 let vorgaben = {}, fund = null, seite = "", stand = null, ansicht = "angaben", gezeigt = "", bildWechsel = 0;
 
 async function api(weg, daten) {
@@ -358,19 +364,20 @@ function setze(a) {
   for (const f of FELDER) if (a[f] !== undefined) $(f).value = a[f];
   if (a.minuten > 60) { $("minuten").max = a.minuten; $("minuten").value = a.minuten; }
   if (a.sprache) document.querySelector(`input[name=sprache][value=${a.sprache}]`).checked = true;
+  if (a.selfies !== undefined) $("selfies").checked = !!Number(a.selfies);  // früher eine Anzahl
   if (a.kontrolle !== undefined) $("kontrolle").checked = a.kontrolle;
   rechne();
 }
-function angaben() { const a = {sprache: sprache(), kontrolle: $("kontrolle").checked}; for (const f of FELDER) a[f] = $(f).value; return a; }
+function angaben() { const a = {sprache: sprache(), kontrolle: $("kontrolle").checked, selfies: $("selfies").checked}; for (const f of FELDER) a[f] = $(f).value; return a; }
 function rechne() {
   const min = +$("minuten").value;
   $("minuten-zahl").textContent = `${min} ${min === 1 ? "Minute" : "Minuten"}`;
   const jeFoto = +$("fotosekunden").value || 5, wunsch = +$("fotos").value, platz = Math.floor(min * 15 / jeFoto);
   const n = Math.min(wunsch, platz, fund ? fund.fotos : Infinity);
-  $("fotos-hilfe").textContent = !wunsch ? "Der Film zeigt nur Videos." : fund && !fund.fotos ? "In diesem Ordner liegen keine JPG-Fotos."
+  $("fotos-hilfe").textContent = !wunsch ? "Ohne weitere Fotos." : fund && !fund.fotos ? "In diesem Ordner liegen keine JPG-Fotos."
     : `Die schönsten ${n} Fotos werden Clips mit Kamerafahrt, zusammen ${uhr(n * jeFoto)} min. Das zählt zur Filmlänge.`
     + (platz < wunsch ? " Mehr als ein Viertel des Films belegen Fotos nicht." : "");
-  $("kontrolle").closest("label").hidden = !wunsch;
+  $("kontrolle").closest("label").hidden = !wunsch && !$("selfies").checked;
   const k = fund?.kosten?.[$("modell").value];
   if (!k) { $("preis").textContent = "–"; }
   else {
@@ -509,7 +516,7 @@ let weg = new Set(), kFotos = null, kText = "", kFilm = "";
 async function maleKontrolle() {
   if (ansicht !== "kontrolle") {
     zeige("kontrolle"); kFotos = null; kText = kFilm = ""; $("k-fotos").replaceChildren(); $("k-meldung").textContent = "";
-    document.title = "Fotos prüfen: Reisefilm";
+    document.title = "Fotos und Selfies prüfen: Reisefilm";
   }
   let neu;
   try { neu = await api("/api/fotos"); } catch (e) { if (ansicht === "kontrolle" && stand.zustand === "wartet") $("k-meldung").textContent = e.message; return; }
@@ -525,21 +532,33 @@ async function maleKontrolle() {
     return bau("div", {className: "hinweis"}, `Zu welchem Foto gehört ${o.name}? Ohne Antwort kommt der Clip nicht in den Film.`, s);
   }));
   const oben = document.activeElement?.closest("#k-fotos li")?.dataset.name, art = document.activeElement?.tagName;
-  $("k-fotos").replaceChildren(...neu.fotos.map(f => {
-    const bild = bau("button", {type: "button", title: "Clip ansehen", ariaLabel: `${f.motiv} ansehen`, disabled: !f.da}, bau("img", {src: bildUrl(f.foto, 320), alt: ""}));
-    const haken = bau("input", {type: "checkbox", checked: f.da && !weg.has(f.name), disabled: !f.da});
+  const fort = neu.fotos.filter(f => !f.da).length;
+  $("k-geloescht").textContent = fort ? `${fort === 1 ? "1 Clip ist" : `${zahl(fort)} Clips sind`} im Ordner gelöscht und ${fort === 1 ? "fehlt" : "fehlen"} im Film. Aus dem Papierkorb zurückgeholt, ${fort === 1 ? "erscheint er" : "erscheinen sie"} hier wieder.` : "";
+  const zeile = f => {
+    const bild = bau("button", {type: "button", title: "Clip ansehen", ariaLabel: `${f.motiv} ansehen`}, bau("img", {src: bildUrl(f.foto, 320), alt: ""}));
+    const haken = bau("input", {type: "checkbox", checked: !weg.has(f.name)});
     const li = bau("li", {}, bild, bau("div", {}, bau("b", {textContent: f.motiv || f.datei}),
-      bau("small", {}, `${datum(f.zeit)}, ${zahl(f.sekunden, f.sekunden % 1 ? 1 : 0)} s, `, bau("span", {className: f.eigener ? "eigen" : "", textContent: !f.da ? "Clip gelöscht" : f.eigener ? "dein Clip" : "Kamerafahrt"})),
+      bau("small", {}, `${datum(f.zeit)}, ${zahl(f.sekunden, Math.round(f.sekunden * 10) % 10 ? 1 : 0)} s, `, bau("span", {className: f.eigener ? "eigen" : "", textContent: f.eigener ? "dein Clip" : f.video ? `${f.art} aus Video` : "Kamerafahrt"}), f.schwach && !f.eigener ? ", eher schwach" : ""),
       bau("label", {className: "haken"}, haken, "Im Film")));
     li.dataset.name = f.name; li.className = haken.checked ? "" : "weg";
     bild.onclick = () => fuehreVor(f);
     haken.onchange = () => { if (haken.checked) weg.delete(f.name); else weg.add(f.name); li.className = haken.checked ? "" : "weg"; kSumme(); };
     return li;
-  }));
+  };
+  const gruppe = (name, liste) => {
+    if (!liste.length) return [];
+    const knopf = bau("button", {type: "button"}), ul = bau("ul", {className: "fotos"}, ...liste.map(zeile));
+    knopf.beschrifte = () => knopf.textContent = liste.every(f => weg.has(f.name)) ? "Alle ankreuzen" : "Alle abwählen";
+    knopf.onclick = () => { const an = liste.every(f => weg.has(f.name));
+      for (const k of ul.querySelectorAll("input")) if (k.checked !== an) k.click(); };
+    return [bau("div", {className: "gruppe"}, bau("h2", {textContent: `${name} (${liste.length})`}), knopf), ul];
+  };
+  const da = neu.fotos.filter(f => f.da);
+  $("k-fotos").replaceChildren(...gruppe("Selfies und Porträts", da.filter(f => f.art)), ...gruppe("Fotos", da.filter(f => !f.art)));
   if (oben) $("k-fotos").querySelector(`li[data-name="${CSS.escape(oben)}"] ${art === "INPUT" ? "input" : "button"}`)?.focus();
   // Was gerade läuft, läuft weiter, ausser es wurde soeben ersetzt
   const zuletzt = kFotos.find(f => f.name === kFilm?.name);
-  if (!zuletzt) { const erst = kFotos.find(f => f.da); if (erst) fuehreVor(erst); }
+  if (!zuletzt) { const erst = da.find(f => f.art) || da[0]; if (erst) fuehreVor(erst); }
   else if (zuletzt.da && zuletzt.stand !== kFilm.stand) fuehreVor(zuletzt); else markiere();
   kSumme();
 }
@@ -549,10 +568,15 @@ function fuehreVor(f) {
   $("vorfuehrung").play().catch(() => {});
   markiere();
 }
-function markiere() { for (const li of $("k-fotos").children) li.firstChild.ariaPressed = String(li.dataset.name === kFilm?.name); }
+function markiere() { for (const li of $("k-fotos").querySelectorAll("li")) li.firstChild.ariaPressed = String(li.dataset.name === kFilm?.name); }
 function kSumme() {
-  const drin = kFotos.filter(f => f.da && !weg.has(f.name));
-  $("k-summe").textContent = `${drin.length} von ${kFotos.length}, ${uhr(drin.reduce((s, f) => s + f.sekunden, 0))} min`;
+  const da = kFotos.filter(f => f.da), drin = da.filter(f => !weg.has(f.name));
+  const zeit = drin.reduce((s, f) => s + f.sekunden, 0), film = stand.angaben.minuten * 60;
+  $("k-summe").textContent = `${drin.length} von ${da.length}, ${uhr(zeit)} von ${uhr(film)} min`;
+  $("k-platz").className = zeit > film / 2 ? "warnung" : "hilfe";
+  $("k-platz").textContent = zeit > film * .8 ? "So wird der Film länger als gewünscht. Wähle Aufnahmen ab, sonst bleibt für andere Szenen kaum Platz."
+    : zeit > film / 2 ? `Für alle anderen Szenen bleiben nur ${uhr(film - zeit)} min.` : "";
+  for (const k of document.querySelectorAll(".gruppe button")) k.beschrifte();
 }
 const kVersuch = async tu => { $("k-meldung").textContent = ""; try { await tu(); } catch (e) { $("k-meldung").textContent = e.message; } };
 $("k-ordner").onclick = () => kVersuch(() => api("/api/oeffnen", {was: "fotos"}));
@@ -571,17 +595,16 @@ function maleErgebnis() {
   zeige("fertig");
   const e = stand.ergebnis;
   zeigeTitel(e.titel, e.untertitel);
-  $("e-satz").textContent = `${zahl(e.clips)} Szenen${e.fotos ? `, davon ${zahl(e.fotos)} Fotos` : ""}, ${uhr(e.sekunden)} Minuten. Entstanden in ${uhr(stand.dauer)}, Kosten dieses Laufs ${zahl(stand.kosten, 2)} USD.`;
+  $("e-satz").textContent = `${zahl(e.clips)} Szenen${(e.fotos || e.selfies) ? `, davon ${[e.fotos && `${zahl(e.fotos)} Fotos`, e.selfies && `${zahl(e.selfies)} Selfies und Porträts`].filter(Boolean).join(" und ")}` : ""}, ${uhr(e.sekunden)} Minuten. Entstanden in ${uhr(stand.dauer)}, Kosten dieses Laufs ${zahl(stand.kosten, 2)} USD.`;
   $("e-meldung").textContent = "";
   $("e-hinweise").replaceChildren(...stand.hinweise.map(h => bau("p", {className: "hinweis", textContent: h})));
   const spur = (name, was, ziel) => { const k = bau("button", {className: "zweit", type: "button", textContent: "Öffnen", ariaLabel: `${name} öffnen`}); k.onclick = () => oeffne(ziel); return bau("li", {}, bau("div", {}, bau("b", {textContent: name}), bau("small", {textContent: was})), k); };
   $("spuren").replaceChildren(...[
     spur("Szenen", "Ordner Szenen_Zuschnitt: alle markieren und auf Videospur 1 ziehen", "szenen"),
     spur("Titelspur", "Titelspur.mov auf eine eigene Videospur darüber", "titel"),
-    e.kommentar && spur("Kommentar", "Kommentar.wav auf eine eigene Tonspur", "film"),
-    e.selfies && spur("Selfies", "Zum Einbauen nach Wunsch; dafür andere Szenen gleich viel kürzen", "selfies")].filter(Boolean));
+    e.kommentar && spur("Kommentar", "Kommentar.wav auf eine eigene Tonspur", "film")].filter(Boolean));
   $("e-suno").textContent = e.suno; $("e-suno-hinweis").textContent = e.suno_hinweis;
-  $("b-kommentar").hidden = !e.kommentar; $("e-fotos").hidden = !e.fotos;
+  $("b-kommentar").hidden = !e.kommentar; $("e-fotos").hidden = !e.fotos && !e.selfies;
   $("e-orte").hidden = !e.orte.length;
   $("orte").replaceChildren(...e.orte.map(o => bau("div", {className: "ort"}, bau("img", {src: bildUrl(o.bild, 240), alt: ""}),
     bau("div", {}, bau("input", {type: "text", value: o.ort === "unbekannt" ? "" : o.ort, placeholder: "Ort", ariaLabel: "Ort"}), bau("input", {type: "text", value: o.stadt, placeholder: "Stadt", ariaLabel: "Stadt"}),

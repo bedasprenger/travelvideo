@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-09_fotos.py - Verwandelt die schönsten Fotos in kurze Clips und baut sie in den Film ein.
+09_fotos.py - Verwandelt Fotos in kurze Clips und baut sie samt den Selfies in den Film ein.
 
 Schritt 1 (ohne --einbauen): Gemini beurteilt kleine Kopien der JPG-Fotos im Quellordner. Aus den
 besten rechnet dieser PC eine sanfte Kamerafahrt, in Auflösung und Bildrate der Videos. Die Clips
 liegen danach im Unterordner "Foto_Clips" des Quellordners, daneben eine Kopie jedes Fotos.
+Mit --selfies kommen alle Selfies aus 08_selfies.py dazu, aus Videos bildgenau geschnitten.
+Was dort gelöscht wird, kommt nicht wieder, solange der Ordner selbst besteht.
 
 Eigene Clips, z. B. aus Google Flow: einfach in "Foto_Clips" kopieren. Zu welchem Foto ein Clip
 gehört, erkennt das Programm am ersten Bild; der Dateiname ist egal. Wer den Clip des Programms
@@ -41,24 +43,30 @@ from pathlib import Path
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 
-def lade_route():
-    """04_route.py liefert EXIF-Daten; der Name beginnt mit einer Ziffer."""
-    pfad = Path(__file__).resolve().with_name("04_route.py")
-    spec = importlib.util.spec_from_file_location("route", pfad)
+def lade(name: str):
+    """Lädt ein Nachbarskript, dessen Name mit einer Ziffer beginnt."""
+    pfad = Path(__file__).resolve().with_name(f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, pfad)
     modul = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modul)
     return modul
 
 
-r4 = lade_route()
+f8 = lade("08_selfies")
+t3 = lade("03_trim")
+r4 = f8.r4
 s2 = r4.s2
-Abbruch, ClipFehler = s2.Abbruch, s2.ClipFehler
+Abbruch = s2.Abbruch
+ClipFehler = (s2.ClipFehler, t3.ClipFehler)  # jedes Skript lädt 02_select für sich
 
 ORDNER = "Foto_Clips"
 ZUSCHNITT = "Szenen_Zuschnitt"
 SPEICHERDATEI = "Fotos_Bewertung.json"  # im Quellordner: Noten und selbst erstellte Clips
 FILMDATEI = "Fotos.json"                # im Filmordner: welche Fotos dieser Film zeigt
 ENDE = "_Foto"                          # daran ist ein Foto-Clip im Film erkennbar
+ENDE_SELFIE = "_Selfie"                 # und daran ein Selfie aus einem Video
+KURZ_GENUG = 0.5    # Selfie-Videos, die nur so viel länger sind, bleiben ganz
+SCHWACH = 6         # Selfies unter dieser Note sind in der Kontrolle gekennzeichnet
 MAX_FOTOS = 600
 BILDER_PRO_ANFRAGE = 20
 MINDESTNOTE = 6
@@ -171,7 +179,7 @@ def beurteile(gemini, offen: list[dict], speicher: dict, modell: str, sichere) -
                             "x": min(100, max(0, int(b["x"]))), "y": min(100, max(0, int(b["y"]))),
                             "motiv": " ".join(str(b["motiv"]).split())}
                 except (KeyError, TypeError, ValueError):
-                    raise ClipFehler("unvollständige Antwort von Gemini") from None
+                    raise s2.ClipFehler("unvollständige Antwort von Gemini") from None
             for nr, foto in enumerate(gruppe, 1):  # Ausgelassenes nicht jedes Mal neu bezahlen
                 speicher["noten"][foto["kennung"]] = {"modell": modell, **noten.get(
                     nr, {"geeignet": False, "note": 1, "x": 50, "y": 50, "motiv": ""})}
@@ -217,7 +225,7 @@ def bestimme_format(ffprobe: str, quelle: Path) -> tuple[int, int, str]:
                                       "stream=width,height,r_frame_rate", "-of", "json",
                                       str(datei)]))["streams"][0]
             return s["width"], s["height"], s["r_frame_rate"]
-        except (ClipFehler, KeyError, IndexError, ValueError):
+        except (*ClipFehler, KeyError, IndexError, ValueError):
             return None
 
     with ThreadPoolExecutor(8) as pool:
@@ -312,10 +320,10 @@ def drehe_clip(ffmpeg: str, foto: Path, ziel: Path, masse: tuple, sekunden: floa
             pass  # ffmpeg ist ausgestiegen; der Grund steht in stderr
         fehler = p.communicate()[1].decode("utf-8", "replace").strip()
         if p.returncode:
-            raise ClipFehler(fehler.splitlines()[-1] if fehler else "ffmpeg ist abgebrochen")
+            raise s2.ClipFehler(fehler.splitlines()[-1] if fehler else "ffmpeg ist abgebrochen")
         os.replace(temp, ziel)
     except (ValueError, SyntaxError, Image.DecompressionBombError) as e:
-        raise ClipFehler(f"Foto nicht lesbar: {e}") from None
+        raise s2.ClipFehler(f"Foto nicht lesbar: {e}") from None
     finally:
         temp.unlink(missing_ok=True)
 
@@ -368,7 +376,7 @@ def erstes_bild(ffmpeg: str, clip: Path) -> Image.Image:
                         "-vf", "scale=320:-2", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
                        stdin=subprocess.DEVNULL, capture_output=True, **s2.VERSTECKT)
     if r.returncode or not r.stdout:
-        raise ClipFehler("kein Bild lesbar")
+        raise s2.ClipFehler("kein Bild lesbar")
     return Image.open(io.BytesIO(r.stdout)).convert("RGB")
 
 
@@ -397,7 +405,7 @@ class Sichtung:
         try:
             dauer = s2.lies_dauer(self.ffprobe, datei)
             bild = erstes_bild(self.ffmpeg, datei)
-        except (ClipFehler, OSError):
+        except (*ClipFehler, OSError):
             return {"dauer": 0.0, "foto": "", "lesbar": False}  # wird wohl noch kopiert
         kopien = sorted(p for p in self.ordner.iterdir() if p.suffix.lower() in r4.FOTOS)
         punkte = sorted(((uebereinstimmung(bild, f), p.stem) for p in kopien if (f := self.foto(p))),
@@ -451,6 +459,49 @@ class Sichtung:
 # Ablauf
 # --------------------------------------------------------------------------
 
+def lies_selfies(quelle: Path, film: Path, noten: dict) -> list[dict]:
+    """Die Liste aus 08_selfies.py; Videos liegen geteilt in "Vorbereitet"."""
+    bewertungen = s2.lade_speicher(quelle / s2.SPEICHERDATEI)["bewertungen"]
+    selfies = []
+    for s in lies_json(film / f8.FILMDATEI, {}).get("selfies", []):
+        video = s["stelle"] is not None
+        datei = (quelle / s2.EINGANG if video else quelle) / s["datei"]
+        if not datei.is_file():
+            continue
+        kennung = s2.kennung(datei)
+        # Gesichter liegen meist etwas über der Mitte
+        n = {"x": 50, "y": 40, "motiv": ""} | ((bewertungen if video else noten).get(kennung, {}))
+        selfies.append({"datei": datei, "kennung": kennung, "stelle": s["stelle"], "art": s["art"],
+                        "zeit": s2.aufnahmezeit(datei) if video else fotozeit(datei), "note": s["note"],
+                        "x": n["x"], "y": n["y"], "motiv": " ".join(n["motiv"].split()) or s["art"]})
+    return selfies
+
+
+def schneide_selfie(ffmpeg: str, ffprobe: str, selfie: dict, ziel: Path, sekunden: float) -> None:
+    """Die Sekunden rund um das beste Bild, mit Ton und in der Qualität der übrigen Szenen."""
+    dauer = s2.lies_dauer(ffprobe, selfie["datei"])
+    if dauer <= sekunden + KURZ_GENUG:
+        ab, bis = 0.0, dauer
+    else:
+        ab = min(max(0.0, selfie["stelle"] - sekunden / 2), dauer - sekunden)
+        bis = ab + sekunden
+    t3.schneide(ffmpeg, ffprobe, selfie["datei"], ziel, ab, bis)
+
+
+def nicht_als_szene(fotos: list[dict]) -> list[str]:
+    """
+    Videos, die 02_select nicht noch einmal wählen soll: alle Selfies, auch abgewählte, und bei
+    Selfies im Film die andere Hälfte des geteilten Clips.
+    """
+    ohne = set()
+    for f in fotos:
+        if f.get("video"):
+            ohne.add(f["datei"])
+            if f["dabei"]:
+                ohne.add(re.sub(r"_part([12])(?=\.\w+$)", lambda m: f"_part{3 - int(m[1])}", f["datei"], flags=re.I))
+    return sorted(ohne)
+
+
 def waehle_und_drehe(quelle: Path, film: Path, args, ffmpeg: str, ffprobe: str) -> int:
     dateien = sorted(p for p in quelle.iterdir() if p.is_file() and p.suffix.lower() in r4.FOTOS)
     if len(dateien) > MAX_FOTOS:
@@ -462,7 +513,7 @@ def waehle_und_drehe(quelle: Path, film: Path, args, ffmpeg: str, ffprobe: str) 
     def sichere() -> None:
         s2.speichere(quelle / SPEICHERDATEI, speicher)
 
-    offen = [f for f in fotos if speicher["noten"].get(f["kennung"], {}).get("modell") != args.modell]
+    offen = [f for f in fotos if args.anzahl and speicher["noten"].get(f["kennung"], {}).get("modell") != args.modell]
     print(f"{len(fotos)} Fotos, davon neu zu prüfen: {len(offen)}")
     gemini = None
     if offen:
@@ -477,40 +528,59 @@ def waehle_und_drehe(quelle: Path, film: Path, args, ffmpeg: str, ffprobe: str) 
             raise
         except Exception as e:
             raise Abbruch(f"Die Fotos konnten nicht geprüft werden: {s2.deute_fehler(e)}") from None
-    wahl = waehle(fotos, speicher["noten"], args.anzahl)
+    selfies = lies_selfies(quelle, film, speicher["noten"]) if args.selfies else []
+    schon = {f["datei"] for f in selfies}
+    wahl = waehle([f for f in fotos if f["datei"] not in schon], speicher["noten"], args.anzahl)
+    wahl = sorted(wahl + selfies, key=lambda f: (f["zeit"], f["datei"].name))
 
     ordner = quelle / ORDNER
+    war_da = ordner.is_dir()
     fehler, fertig = 0, []
     if wahl:
         ordner.mkdir(exist_ok=True)
         masse = bestimme_format(ffprobe, quelle)
-        print(f"Kamerafahrten in {masse[0]} x {masse[1]} ...", flush=True)
+        print("Lege die Clips bereit ...", flush=True)
     for nr, f in enumerate(wahl, 1):
-        name = clipname(f["datei"])
-        ziel, kopie = ordner / f"{name}.mp4", ordner / f"{name}{f['datei'].suffix.lower()}"
+        video = f.get("stelle") is not None
+        name = Path(s2.zielname(f["datei"])).stem + ENDE_SELFIE if video else clipname(f["datei"])
+        ziel = ordner / f"{name}.mp4"
+        kopie = ordner / f"{name}{'.jpg' if video else f['datei'].suffix.lower()}"
         anfang = f"[{nr}/{len(wahl)}] {f['datei'].name}"
-        plan = [VERSION, f["kennung"], *masse, args.sekunden, f["x"], f["y"], nr % 2]
+        plan = ([VERSION, f["kennung"], args.sekunden, round(f["stelle"], 2), 0] if video else
+                [VERSION, f["kennung"], *masse, args.sekunden, f["x"], f["y"], nr % 2])
         alt = speicher["clips"].get(ziel.name, {})
         try:
-            if not kopie.exists():
-                shutil.copy2(f["datei"], kopie)
             vorhanden = ziel.exists()
-            if vorhanden and alt.get("merkmal") != merkmal(ziel):
+            geloescht = war_da and alt and not vorhanden
+            if not geloescht and not kopie.exists():
+                if not video:
+                    shutil.copy2(f["datei"], kopie)
+                elif not f8.standbild(ffmpeg, f["datei"], f["stelle"], kopie, klein=False):
+                    raise s2.ClipFehler("kein Standbild lesbar")
+            if geloescht:
+                print(f"{anfang}: von dir gelöscht", flush=True)
+            elif vorhanden and alt.get("merkmal") != merkmal(ziel):
                 print(f"{anfang}: dein eigener Clip bleibt", flush=True)
             elif not vorhanden or alt.get("plan", [])[:-1] != plan[:-1]:
-                drehe_clip(ffmpeg, f["datei"], ziel, masse, args.sekunden, f["x"] / 100, f["y"] / 100, nr)
+                if video:
+                    schneide_selfie(ffmpeg, ffprobe, f, ziel, args.sekunden)
+                else:
+                    drehe_clip(ffmpeg, f["datei"], ziel, masse, args.sekunden, f["x"] / 100, f["y"] / 100, nr)
                 speicher["clips"][ziel.name] = {"merkmal": merkmal(ziel), "plan": plan}
                 sichere()
                 print(f"{anfang}: {f['motiv']}", flush=True)
+            sekunden = s2.lies_dauer(ffprobe, ziel) if video and not geloescht else args.sekunden
             fertig.append({"name": name, "datei": f["datei"].name, "motiv": f["motiv"],
-                           "zeit": f["zeit"].isoformat(), "sekunden": args.sekunden, "foto": str(kopie)})
-        except (ClipFehler, OSError) as e:
+                           "zeit": f["zeit"].isoformat(), "sekunden": sekunden, "foto": str(kopie),
+                           "art": f.get("art", ""), "video": video,
+                           "schwach": "art" in f and f["note"] < SCHWACH})
+        except (*ClipFehler, OSError) as e:
             fehler += 1
             print(f"{anfang}: FEHLER - {e}", flush=True)
     film.mkdir(parents=True, exist_ok=True)
     s2.speichere(film / FILMDATEI, {**lies_json(film / FILMDATEI, {}), "wahl": fertig})
-    print(f"\n{len(fertig)} Fotos als Clips in {ordner}" if fertig else
-          "\nKeine Fotos gefunden, die in den Film passen.")
+    print(f"\n{len(fertig)} Fotos und Selfies als Clips in {ordner}" if fertig else
+          "\nKeine Fotos oder Selfies gefunden, die in den Film passen.")
     if gemini:
         print(f"Kosten dieses Laufs: {gemini.kosten()}")
     return 1 if fehler else 0
@@ -545,9 +615,10 @@ def baue_ein(quelle: Path, film: Path, ffmpeg: str, ffprobe: str) -> int:
     ausgang.mkdir(parents=True, exist_ok=True)
     dabei = [f for f in sicht["fotos"] if f["dabei"]]
     masse = bestimme_format(ffprobe, quelle)
+    ohne = nicht_als_szene(sicht["fotos"])
 
     def sichere() -> None:
-        s2.speichere(film / FILMDATEI, {**stand, "kopien": kopien})
+        s2.speichere(film / FILMDATEI, {**stand, "kopien": kopien, "ohne": ohne})
 
     namen = {f"{f['name']}.mp4" for f in dabei}
     for name in sorted(set(kopien) - namen):  # nur eigene Kopien in "Szenen_Zuschnitt"
@@ -570,7 +641,7 @@ def baue_ein(quelle: Path, film: Path, ffmpeg: str, ffprobe: str) -> int:
                 kopien[ziel.name] = {"plan": plan, "merkmal": merkmal(ziel)}
                 sichere()
             print(f"{anfang}: {f['motiv']}", flush=True)
-        except (ClipFehler, OSError) as e:
+        except (*ClipFehler, OSError) as e:
             fehler += 1
             print(f"{anfang}: FEHLER - {e}", flush=True)
     sichere()
@@ -586,6 +657,7 @@ def main() -> int:
     parser.add_argument("--film", help="Filmordner (Standard: der Quellordner)")
     parser.add_argument("--anzahl", type=int, default=20, help="höchstens so viele Fotos (Standard: 20)")
     parser.add_argument("--sekunden", type=s2.zahl, default=5.0, help="Dauer je Foto (Standard: 5)")
+    parser.add_argument("--selfies", action="store_true", help="auch alle Selfies aus 08_selfies.py")
     parser.add_argument("--einbauen", action="store_true", help="Schritt 2: Clips in den Film übernehmen")
     parser.add_argument("--modell", default=s2.STANDARDMODELL)
     args = parser.parse_args()
@@ -607,7 +679,7 @@ if __name__ == "__main__":
         ausgabe.reconfigure(errors="replace")  # Sonderzeichen in Namen: kein Absturz
     try:
         code = main()
-    except (Abbruch, ClipFehler, OSError) as e:
+    except (Abbruch, *ClipFehler, OSError) as e:
         print(f"\nFEHLER: {e}")
         code = 2
     except KeyboardInterrupt:

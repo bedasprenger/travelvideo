@@ -665,6 +665,16 @@ def bestimme_szenen(gemini_holen, clips: list[dict], modell: str, speicher: dict
         clip["szene"] = nummern.get(str(nr), -nr)  # vergessene Clips: eigene Szene
 
 
+def lass_weg(kandidaten: list[dict], liste: str | None) -> list[dict]:
+    """Ohne die Clips, die der Film schon als Selfie zeigt oder die dort abgewählt wurden."""
+    try:
+        ohne = set(json.loads(Path(liste).read_text("utf-8")).get("ohne", [])) if liste else set()
+    except (OSError, ValueError):
+        return kandidaten
+    # Besteht eine Reise nur aus Selfies, bleibt es bei allen: Ohne Szenen gibt es keinen Film
+    return [c for c in kandidaten if c["datei"].name not in ohne] or kandidaten
+
+
 def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     eingang = basis / EINGANG
     if not eingang.is_dir():
@@ -725,6 +735,12 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
         print()
         fehler += bewerte_alle(gemini, ffmpeg, offen, args.modell, speicher, speicherdatei)
 
+    if args.nur_bewerten:
+        print(f"{sum(map(gueltig, clips))} von {len(clips)} Clips sind bewertet.")
+        if gemini:
+            print(f"Kosten dieses Laufs: {gemini.kosten()}")
+        return 1 if fehler else 0
+
     # Nur Clips mit einer Bewertung des gewählten Modells, damit Noten vergleichbar sind
     bewertet = []
     for c in clips:
@@ -737,7 +753,7 @@ def verarbeite(basis: Path, args, ffmpeg: str, ffprobe: str) -> int:
     bestimme_szenen(gemini_holen, brauchbar, args.modell, speicher, speicherdatei)
 
     gut = [c for c in brauchbar if c["note"] >= args.mindestnote]
-    kandidaten = ohne_zweite_teile(gut, args.beide_teile)
+    kandidaten = lass_weg(ohne_zweite_teile(gut, args.beide_teile), args.ohne)
     ziel = args.minuten * 60
     auswahl = waehle_aus(kandidaten, ziel)
     if args.ziel:  # eigener Ordner je Film: Auswahl und Liste der Kopien gehören zusammen
@@ -807,6 +823,8 @@ def main() -> int:
     parser.add_argument("--modell", default=STANDARDMODELL,
                         help=f"Standard: {STANDARDMODELL}, günstiger: gemini-3.5-flash-lite")
     parser.add_argument("--ziel", help="Ordner für die Auswahl (Standard: der Quellordner)")
+    parser.add_argument("--ohne", help="JSON-Datei mit Clips, die nicht gewählt werden sollen")
+    parser.add_argument("--nur-bewerten", action="store_true", help="bewerten, aber noch nicht wählen")
     parser.add_argument("--neu", action="store_true",
                         help="gespeicherte Bewertungen ignorieren (kostet erneut)")
     parser.add_argument("--ja", action="store_true", help="ohne Rückfrage starten")

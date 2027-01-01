@@ -4,6 +4,7 @@ Gemini ist nachgebaut. Gesteuert wird über dieselben Adressen, die auch das Fen
 """
 import base64
 import io
+import itertools
 import json
 import math
 import os
@@ -32,6 +33,7 @@ else:
 ORTE = ["Altstadt", "Hafen", "Tempel"]
 gesprochen = []
 verlangsamt = [0.0]
+bewertet = itertools.count()
 
 
 def ton(text):
@@ -49,7 +51,7 @@ def antwort(inhalt):
     text = next((t["text"] for t in reversed(inhalt) if t["type"] == "text"), "")
     erster = inhalt[0].get("text", "")
     if "Du bist Cutter" in text and "bewertest" in text:
-        nr = len(Server.anfragen)
+        nr = next(bewertet)
         return {"aesthetik": 7 + nr % 3, "perspektive": 7, "motion": 7, "perspektive_art": "Totale",
                 "portraet": nr % 4 == 0, "brauchbar": True, "motiv": f"Motiv {nr}", "begruendung": "Gut."}
     if "beste\nzusammenhängende" in text:
@@ -84,8 +86,13 @@ def antwort(inhalt):
         return {"beitraege": [{"nr": int(n), "text": "Züri " + t} for n, t in
                               re.findall(r"^(\d+) \| (.*)$", erster, re.M)]}
     if "gelungene Selfies" in erster:
-        return {"bilder": [{"nr": int(n), "art": "Selfie" if int(n) % 2 else "nichts", "note": 8} for n in
-                           re.findall(r"Bild (\d+):", " ".join(t.get("text", "") for t in inhalt))]}
+        # Zuerst kommen die fünf Fotos, dann je Clip drei Bilder: Foto 5 und der erste Clip sind
+        # Selfies, der zweite ein schwaches Porträt, das mittlere Bild ist jeweils das beste
+        bilder = []
+        for n in map(int, re.findall(r"Bild (\d+):", " ".join(t.get("text", "") for t in inhalt))):
+            art, note = ("Selfie", 7 + (n == 7)) if n in (5, 6, 7, 8) else ("Porträt", 4) if n in (9, 10, 11) else ("nichts", 5)
+            bilder.append({"nr": n, "art": art, "note": note})
+        return {"bilder": bilder}
     return ton(text)
 
 
@@ -191,17 +198,34 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert "lehnt den Schlüssel" in warte(("fehler",))["meldung"]
         Server.fehlercode, Server.modelle_gesperrt = None, False
 
-        # Nach den Fotos hält das Programm an. Vier von fünf taugen, mehr als ein Viertel wäre zu viel
+        # Anhalten mitten in der Arbeit, danach geht es dort weiter
+        verlangsamt[0] = 0.5
+        hole("/api/starten", auftrag)
+        while len(Server.anfragen) < 6:
+            time.sleep(0.05)
+        hole("/api/anhalten", {})
+        warte(("angehalten",))
+        verlangsamt[0] = 0.0
+        assert json.loads((quelle / "Auswahl_Bewertung.json").read_text("utf-8"))["bewertungen"]
+
+        # Nach Selfies und Fotos hält das Programm an. Vier Fotos belegen höchstens ein Viertel
         hole("/api/starten", auftrag)
         warte(("wartet",))
         sicht = hole("/api/fotos")
         ordner = quelle / "Foto_Clips"
-        eins, zwei, drei, vier = sicht["fotos"]
-        assert [f["datei"] for f in sicht["fotos"]] == [f"Foto {n}.jpg" for n in (1, 2, 3, 4)], sicht
+        eins, zwei, drei, vier = (f for f in sicht["fotos"] if not f["art"])
+        assert [f["datei"] for f in (eins, zwei, drei, vier)] == [f"Foto {n}.jpg" for n in (1, 2, 3, 4)], sicht
+        selfiefoto = next(f for f in sicht["fotos"] if f["datei"] == "Foto 5.jpg")
+        selfie, schwach = sorted((f for f in sicht["fotos"] if f["video"]), key=lambda f: f["schwach"])
+        assert len(sicht["fotos"]) == 7 and selfiefoto["art"] == selfie["art"] == "Selfie", sicht
+        assert schwach["art"] == "Porträt" and schwach["schwach"] and not selfie["schwach"], sicht
+        zeiten = [f["zeit"] for f in sicht["fotos"]]
+        assert zeiten == sorted(zeiten), zeiten
         assert not sicht["offen"] and not any(f["eigener"] for f in sicht["fotos"]), sicht
-        assert not (quelle / "Vorbereitet").exists() and not (quelle / "Film" / "Szenen_Zuschnitt").exists()
+        assert not (quelle / "Film" / "Szenen_Zuschnitt").exists()
         for f in sicht["fotos"]:
-            assert strom(f["clip"]) == (320, 180, "30000/1001", 0) and abs(dauer(f["clip"]) - 2.5) < 0.04, f
+            assert f["video"] or strom(f["clip"]) == (320, 180, "30000/1001", 0), f
+            assert strom(f["clip"])[3] == f["video"] and abs(dauer(f["clip"]) - 2.5) < 0.04, f
             assert (ordner / f"{f['name']}.jpg").is_file()
         assert hole("/video?pfad=" + urllib.parse.quote(eins["clip"]))[4:8] == b"ftyp"
         hole("/video?pfad=" + urllib.parse.quote(str(quelle / "DJI_0000.MP4")), code=400)
@@ -217,26 +241,19 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         eigener("download (3).mp4", quelle / "Foto 5.jpg", "negate,scale=720:720", 3)
         (ordner / "halb.mp4").write_bytes((ordner / "download (3).mp4").read_bytes()[:3000])
         sicht = hole("/api/fotos")
-        assert [f["eigener"] for f in sicht["fotos"]] == [False, False, True, False], sicht
+        assert [f["name"] for f in sicht["fotos"] if f["eigener"]] == [drei["name"]], sicht
         assert {o["name"]: o["lesbar"] for o in sicht["offen"]} == {"download (3).mp4": True, "halb.mp4": False}
         assert "noch nicht lesen" in hole("/api/weiter", {"weg": []}, 400)
         (ordner / "halb.mp4").unlink()
         hole("/api/zuordnen", {"clip": "download (3).mp4", "foto": vier["name"]})
         sicht = hole("/api/fotos")
-        assert not sicht["offen"] and sicht["fotos"][3]["eigener"] and abs(sicht["fotos"][3]["sekunden"] - 3) < .1
+        vier = next(f for f in sicht["fotos"] if f["name"] == vier["name"])
+        assert not sicht["offen"] and vier["eigener"] and abs(vier["sekunden"] - 3) < .1
 
-        # Anhalten mitten in der Arbeit, danach geht es dort weiter
-        verlangsamt[0] = 0.5
+        # Ein schwaches Selfie fliegt im Ordner raus, Foto 2 wird abgewählt
+        Path(schwach["clip"]).unlink()
+        assert not next(f for f in hole("/api/fotos")["fotos"] if f["name"] == schwach["name"])["da"]
         hole("/api/weiter", {"weg": [zwei["name"]]})
-        while len(Server.anfragen) < 6:
-            time.sleep(0.05)
-        hole("/api/anhalten", {})
-        warte(("angehalten",))
-        verlangsamt[0] = 0.0
-        bewertet = len(json.loads((quelle / "Auswahl_Bewertung.json").read_text("utf-8"))["bewertungen"])
-        assert bewertet >= 1
-
-        hole("/api/starten", auftrag)
         s = warte()  # kein zweiter Halt, die Fotos sind bestätigt
         film, e = quelle / "Film", s["ergebnis"]
         print("\n".join(s["protokoll"]))
@@ -246,9 +263,16 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert abs(laenge - 42) <= 9, laenge
         assert [c.name for c in clips] == sorted(c.name for c in clips) and clips[0].name.startswith("20240601_")
         im_film = {c.name: c for c in clips if c.stem.endswith("_Foto")}
-        assert sorted(im_film) == [f"{f['name']}.mp4" for f in (eins, drei, vier)] and e["fotos"] == 3, im_film
+        assert sorted(im_film) == sorted(f"{f['name']}.mp4" for f in (eins, drei, vier, selfiefoto))
+        assert (e["fotos"], e["selfies"]) == (3, 2), e
         assert all(strom(c) == (320, 180, "30000/1001", 0) for c in im_film.values())
-        assert all(abs(dauer(c) - soll) < 0.06 for c, soll in zip(im_film.values(), (2.5, 4, 3))), im_film
+        assert all(abs(dauer(c) - soll) < 0.06 for c, soll in zip(im_film.values(), (2.5, 4, 3, 2.5))), im_film
+        # Das Selfie-Video ist genau einmal im Film, das gelöschte gar nicht
+        def vorkommen(f, ordner):
+            return [c.name for c in ordner.iterdir() if Path(f["datei"]).stem in c.name]
+        szenen = film / "Szenen_Zuschnitt"
+        assert vorkommen(selfie, szenen) == [selfie["name"] + ".mp4"] and strom(szenen / f"{selfie['name']}.mp4")[3] == 1
+        assert not vorkommen(schwach, szenen) and not vorkommen(schwach, film / "Szenen_Auswahl")
         reihe = [c.name for c in clips]  # Foto 1 um 10.30 Uhr UTC: nach DJI_0001, vor DJI_0002
         assert "DJI_0000" in reihe[0] and not any("DJI_0002" in n for n in reihe[:reihe.index(eins["name"] + ".mp4")])
         assert "Fotomotiv 3" in " ".join(t.get("text", "") for a in Server.anfragen
@@ -263,7 +287,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert "Lissabon | Juni 2024" in titel and "Altstadt, Lissabon" in titel, titel
         assert "Hafen" not in titel and "Tempel" not in titel, titel  # nicht sicher
         assert {o["ort"] for o in e["orte"]} <= {"Hafen", "Tempel"} and e["orte"], e["orte"]
-        assert e["suno"] == "Warm acoustic, instrumental" and e["selfies"], e
+        assert e["suno"] == "Warm acoustic, instrumental", e
         assert s["kosten"] > 0
         assert not (quelle / "Szenen_Auswahl").exists()  # alles vom Film liegt im Filmordner
 
@@ -291,15 +315,21 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         # "Fotos ändern": Foto 1 kommt als eigener Clip unter gleichem Namen, Foto 2 kommt dazu
         hole("/api/starten", {**auftrag, "fotos_zeigen": True})
         warte(("wartet",))
-        assert [f["dabei"] for f in hole("/api/fotos")["fotos"]] == [True, False, True, True]
+        stand = {f["name"]: (f["da"], f["dabei"]) for f in hole("/api/fotos")["fotos"]}
+        assert stand.pop(zwei["name"]) == (True, False) and stand.pop(schwach["name"]) == (False, False), stand
+        assert set(stand.values()) == {(True, True)} and len(stand) == 5, stand
         Path(eins["clip"]).write_bytes((ordner / "Langsame_Fahrt_202701011530.mp4").read_bytes())
-        assert hole("/api/fotos")["fotos"][0]["eigener"]
+        assert next(f for f in hole("/api/fotos")["fotos"] if f["name"] == eins["name"])["eigener"]
         hole("/api/weiter", {"weg": []})
         assert warte()["ergebnis"]["fotos"] == 4
         assert abs(dauer(film / "Szenen_Zuschnitt" / f"{eins['name']}.mp4") - 4) < 0.05
         with wave.open(str(film / "Kommentar.wav")) as w:
             laenge = sum(map(dauer, (film / "Szenen_Zuschnitt").iterdir()))
             assert abs(w.getnframes() / w.getframerate() - laenge) < 0.05
+
+        # Dritter Film ohne Kontrolle: Gelöschtes bleibt weg, der Rest ist von selbst dabei
+        hole("/api/starten", {**auftrag, "angaben": {**angaben, "film": "Ohne Halt", "kontrolle": False}})
+        assert warte()["ergebnis"]["selfies"] == 2 and not Path(schwach["clip"]).exists()
 
         # Zweiter Film ohne Kommentar: der erste bleibt, wie er ist
         stand = {d: d.stat().st_mtime_ns for d in film.rglob("*") if d.is_file()}
@@ -308,7 +338,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         s = warte()
         assert {d: d.stat().st_mtime_ns for d in film.rglob("*") if d.is_file()} == stand
         assert not (quelle / "Kurz" / "Kommentar.wav").exists() and s["ergebnis"]["titel"] == "Mein Titel"
-        assert [x["stand"] for x in s["schritte"]].count("ausgelassen") == 3
+        assert [x["stand"] for x in s["schritte"]].count("ausgelassen") == 2
 
         # Die Kostengrenze hält die Arbeit an
         hole("/api/starten", {**auftrag, "angaben": {**angaben, "film": "Teuer", "sprache": "de",

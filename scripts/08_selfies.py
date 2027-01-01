@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-08_selfies.py - Sucht die besten Selfies und Porträts heraus und kopiert sie in einen Ordner.
+08_selfies.py - Sucht alle Selfies und Porträts heraus.
 
 Geprüft werden alle JPG-Fotos im Quellordner und die Clips, in denen 02_select.py eine einzelne
-Person im Vordergrund erkannt hat. Gemini sieht davon kleine Standbilder. Die besten landen als
-Kopie in "Selfies"; zu jedem Clip kommt das beste Standbild in voller Auflösung dazu. Der Film
-selbst bleibt unverändert.
+Person im Vordergrund erkannt hat. Gemini sieht davon kleine Standbilder. Das Ergebnis steht im
+Filmordner in "Selfies.json"; 09_fotos.py macht daraus Clips für die Kontrolle und den Film.
 
 Aufruf:
-  python 08_selfies.py "E:\\Videoquelle" --ziel "E:\\Videoquelle\\Film" --anzahl 10
+  python 08_selfies.py "E:\\Videoquelle" --film "E:\\Videoquelle\\Film"
 
 Noten werden gespeichert, ein zweiter Lauf kostet nichts. Voraussetzungen wie bei 04_route.py;
 04_route.py und 02_select.py müssen im selben Ordner liegen.
@@ -20,7 +19,6 @@ import argparse
 import base64
 import importlib.util
 import os
-import shutil
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -40,15 +38,12 @@ r4 = lade_route()
 s2 = r4.s2
 Abbruch, ClipFehler = s2.Abbruch, s2.ClipFehler
 
-ORDNER = "Selfies"
 SPEICHERDATEI = "Selfies_Bewertung.json"
-KOPIENLISTE = "Selfies_Kopien.json"
+FILMDATEI = "Selfies.json"
 STELLEN = (0.2, 0.5, 0.8)   # an diesen Stellen eines Clips entsteht ein Standbild
 MAX_FOTOS = 600             # bei mehr Fotos eine gleichmässige Stichprobe
-MAX_CLIPS = 60
+MAX_CLIPS = 300
 BILDER_PRO_ANFRAGE = 30
-MINDESTNOTE = 6
-ABSTAND = 180               # Sekunden; aus derselben Situation kommt nur das beste Bild
 
 AUFTRAG = """Auf diesen Standbildern einer Reise suche ich gelungene Selfies und Porträts der
 Reisenden. Beurteile jedes Bild unter seiner Nummer.
@@ -99,7 +94,7 @@ def finde_kandidaten(basis: Path, ffprobe: str) -> list[dict]:
     for p in eingang.iterdir() if eingang.is_dir() else []:
         if p.suffix.lower() in s2.ENDUNGEN and ".tmp." not in p.name:
             b = bewertungen.get(s2.kennung(p), {})
-            if b.get("portraet") and b.get("brauchbar"):
+            if b.get("portraet"):  # auch unbrauchbare: Ob ein Selfie taugt, entscheidet der Mensch
                 clips.append((s2.gesamtnote(b), p))
     for _, p in sorted(clips, key=lambda c: (-c[0], c[1].name))[:MAX_CLIPS]:
         try:
@@ -147,61 +142,19 @@ def beurteile(gemini, ffmpeg: str, offen: list[dict], noten: dict, modell: str, 
             print(f"[{lauf}/{len(gruppen)}] {gruppe[0]['datei'].name}", flush=True)
 
 
-def waehle(bilder: list[dict], noten: dict, anzahl: int) -> list[dict]:
-    """Echte Selfies zuerst, dann Porträts; aus jeder Situation nur das beste Bild."""
-    gut = []
+def waehle(bilder: list[dict], noten: dict) -> list[dict]:
+    """Alle Selfies und Porträts; von einem Clip zählt das beste Standbild."""
+    beste: dict[Path, dict] = {}
     for b in bilder:
         n = noten.get(b["kennung"])
-        if n and n["art"] != "nichts" and n["note"] >= MINDESTNOTE:
-            gut.append({**b, **n})
-    gut.sort(key=lambda b: (b["art"] != "Selfie", -b["note"], b["zeit"], b["datei"].name))
-    wahl = []
-    for b in gut:
-        if len(wahl) < anzahl and all(abs((b["zeit"] - w["zeit"]).total_seconds()) > ABSTAND
-                                      for w in wahl):
-            wahl.append(b)
-    return sorted(wahl, key=lambda b: b["zeit"])
+        if n and n["art"] != "nichts":
+            neu, alt = {**b, **n}, beste.get(b["datei"])
+            if not alt or (neu["art"] == "Selfie", neu["note"]) > (alt["art"] == "Selfie", alt["note"]):
+                beste[b["datei"]] = neu
+    return sorted(beste.values(), key=lambda b: (b["zeit"], b["datei"].name))
 
 
-def lege_ab(ffmpeg: str, wahl: list[dict], ziel: Path) -> None:
-    """Kopiert die Auswahl und entfernt eigene, unveränderte Kopien eines früheren Laufs."""
-    ordner, liste = ziel / ORDNER, ziel / KOPIENLISTE
-    alt = s2.lade_speicher(liste).get("selfies", {})
-    eigene = dict(alt)
-    ordner.mkdir(parents=True, exist_ok=True)
-    namen = set()
-    for b in wahl:
-        name = s2.zielname(b["datei"])
-        auftraege = [(name, None)]
-        if b["stelle"] is not None:
-            auftraege.append((f"{Path(name).stem}_Bild.jpg", b["stelle"]))
-        for zielname, stelle in auftraege:
-            namen.add(zielname)
-            datei = ordner / zielname
-            if datei.exists():
-                continue
-            temp = datei.with_name(datei.stem + ".tmp" + datei.suffix)
-            try:
-                if stelle is None:
-                    shutil.copyfile(b["datei"], temp)
-                    shutil.copystat(b["datei"], temp)
-                elif not standbild(ffmpeg, b["datei"], stelle, temp, klein=False):
-                    print(f"Hinweis: kein Standbild aus {b['datei'].name}")
-                    continue
-                os.replace(temp, datei)
-            finally:
-                temp.unlink(missing_ok=True)
-            eigene[zielname] = datei.stat().st_size
-            s2.speichere(liste, {"selfies": eigene})
-    for name in set(alt) - namen:
-        datei = ordner / name
-        if datei.is_file() and datei.stat().st_size == alt[name]:
-            datei.unlink()
-        del eigene[name]
-    s2.speichere(liste, {"selfies": eigene})
-
-
-def verarbeite(basis: Path, ziel: Path, args, ffmpeg: str, ffprobe: str) -> int:
+def verarbeite(basis: Path, film: Path, args, ffmpeg: str, ffprobe: str) -> int:
     bilder = finde_kandidaten(basis, ffprobe)
     speicherdatei = basis / SPEICHERDATEI
     speicher = {"noten": {}} | s2.lade_speicher(speicherdatei)
@@ -222,24 +175,21 @@ def verarbeite(basis: Path, ziel: Path, args, ffmpeg: str, ffprobe: str) -> int:
             raise
         except Exception as e:
             raise Abbruch(f"Die Selfies konnten nicht geprüft werden: {s2.deute_fehler(e)}") from None
-    wahl = waehle(bilder, noten, args.anzahl)
-    lege_ab(ffmpeg, wahl, ziel)
+    wahl = waehle(bilder, noten)
+    film.mkdir(parents=True, exist_ok=True)
+    s2.speichere(film / FILMDATEI, {"selfies": [
+        {"datei": b["datei"].name, "stelle": b["stelle"], "art": b["art"], "note": b["note"]} for b in wahl]})
     selfies = sum(b["art"] == "Selfie" for b in wahl)
-    if wahl:
-        print(f"\n{len(wahl)} Aufnahmen in {ziel / ORDNER}: {selfies} Selfies, "
-              f"{len(wahl) - selfies} Porträts")
-    else:
-        print("\nKeine gelungenen Selfies oder Porträts gefunden.")
+    print(f"\nGefunden: {selfies} Selfies und {len(wahl) - selfies} Porträts")
     if gemini:
         print(f"Kosten dieses Laufs: {gemini.kosten()}")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Legt die besten Selfies in einen eigenen Ordner.")
+    parser = argparse.ArgumentParser(description="Sucht alle Selfies und Porträts heraus.")
     parser.add_argument("quellordner")
-    parser.add_argument("--ziel", help='hier entsteht "Selfies" (Standard: der Quellordner)')
-    parser.add_argument("--anzahl", type=int, default=10, help="höchstens so viele (Standard: 10)")
+    parser.add_argument("--film", help='hier entsteht "Selfies.json" (Standard: der Quellordner)')
     parser.add_argument("--modell", default=s2.STANDARDMODELL)
     args = parser.parse_args()
     ffmpeg, ffprobe = s2.finde_programm("ffmpeg"), s2.finde_programm("ffprobe")
@@ -249,7 +199,7 @@ def main() -> int:
     basis = Path(args.quellordner)
     if not basis.is_dir():
         raise Abbruch(f"Ordner nicht gefunden: {basis}")
-    return verarbeite(basis.resolve(), Path(args.ziel or basis).resolve(), args, ffmpeg, ffprobe)
+    return verarbeite(basis.resolve(), Path(args.film or basis).resolve(), args, ffmpeg, ffprobe)
 
 
 if __name__ == "__main__":
