@@ -13,6 +13,7 @@ class Server(BaseHTTPRequestHandler):
     zaehler = itertools.count()
     stimmen = []  # Einträge des Stimmenkatalogs
     modelle = ["gemini-3.8-flash-tts"]  # Sprachmodelle; wie bei Google nur unter v1beta
+    modelle_gesperrt = False  # mit fehlercode: auch Abfragen ohne Kosten scheitern
     antwort = None  # Funktion des Tests: Inhalt der Anfrage -> Antwort als dict
     protocol_version = "HTTP/1.1"
 
@@ -46,6 +47,10 @@ class Server(BaseHTTPRequestHandler):
         self.antworte({"error": {"code": 404, "message": "Model not found.", "status": "X"}}, 404)
 
     def do_GET(self):
+        if Server.fehlercode and Server.modelle_gesperrt:
+            self.antworte({"error": {"code": Server.fehlercode, "message": "API key not valid.",
+                                     "status": "X"}}, Server.fehlercode)
+            return
         if "/voices" in self.path and "/v1beta/" not in self.path:
             self.fehlt()
             return

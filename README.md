@@ -1,6 +1,36 @@
 # Travelvideo
 
-Bereitet Clips vom Samsung Galaxy S22 für PowerDirector 365 vor.
+Macht aus den Aufnahmen einer Reise das Material für einen Film in PowerDirector 365.
+
+## Reisefilm: Das Gesamtprogramm
+
+Ein Fenster für alles: Ordner wählen, Angaben machen, "Film erstellen". Danach laufen alle Schritte
+ohne weitere Fragen:
+
+1. Clips vorbereiten (01) und die schönsten Szenen auswählen (02)
+2. Auf Höhepunkte zuschneiden (03), wiederholt, bis die gewünschte Filmlänge ungefähr stimmt
+3. Reiseroute ermitteln (04)
+4. Kommentar, Titel und Suno-Prompt schreiben (07): Fakten über die Google-Suche, jeder Satz wird
+   dagegen geprüft, nicht Belegtes fällt weg
+5. Kommentar sprechen (05), Titelspur zeichnen (06), beste Selfies heraussuchen (08)
+
+**Download:** [reisefilm_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-56tmh0/download/reisefilm_portabel.zip)
+(ganz entpacken, dann `reisefilm starten.cmd` doppelklicken). Das Fenster ist Microsoft Edge im App-Modus;
+die Seite liefert das Programm selbst, sie ist nur auf diesem PC erreichbar.
+
+Jeder Film liegt in einem eigenen Unterordner des Quellordners (`Film`, `Film 2`, ...) mit
+`Szenen_Zuschnitt`, `Kommentar.wav`, `Titelspur`, `Selfies` und `Suno_Prompt.txt`. Bewertungen der Clips
+gelten für alle Filme aus demselben Quellordner und kosten nur einmal. Nach einem Abbruch setzt das
+Programm dort fort, wo es war.
+
+Unsichere Orte zeigt das Programm am Schluss mit Bild; berichtigte Orte stehen in
+`Route_Korrekturen.json` und gelten danach für jeden Film aus diesen Aufnahmen. `Kommentar.txt` und
+`Titel.txt` dürfen von Hand geändert werden, "Neu erstellen" übernimmt das.
+
+Aus dem Quelltext: `pip install google-genai pillow`, dann `python scripts/reisefilm.py`.
+Neu bauen: `python tools/build_portable.py reisefilm`
+
+Die Teilprogramme lassen sich weiterhin einzeln benutzen:
 
 ## 01_split: Clips teilen
 

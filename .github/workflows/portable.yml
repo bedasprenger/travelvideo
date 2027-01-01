@@ -50,6 +50,35 @@ jobs:
         run: |
           Expand-Archive download/06_titel_portabel.zip paket
           python tests/test_titel.py "paket/06_titel/06_titel starten.cmd"
+      - name: Eingechecktes Gesamtprogramm unter Windows testen
+        run: |
+          Expand-Archive download/reisefilm_portabel.zip paket
+          python tests/test_reisefilm.py paket/reisefilm
+      - name: Gesamtprogramm per Doppelklick-Datei starten, Fenster in Edge prüfen
+        run: |
+          cmd /c "paket\reisefilm\reisefilm starten.cmd"
+          $titel = $null
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            $titel = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -match 'Reisefilm' | Select-Object -First 1
+            if ($titel) { break }
+          }
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bild = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bild).CopyFromScreen(0, 0, 0, 0, $bild.Size)
+          $bild.Save("$pwd\fenster.png")
+          Get-Content "$env:LOCALAPPDATA\Reisefilm\reisefilm.log" -ErrorAction SilentlyContinue
+          Get-Process pythonw, msedge -ErrorAction SilentlyContinue | Select-Object Name, MainWindowTitle | Format-Table
+          Stop-Process -Name pythonw, msedge -Force -ErrorAction SilentlyContinue
+          if (-not $titel) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fenster
+          path: fenster.png
+          if-no-files-found: ignore
       - name: 05_kommentar holt ffmpeg selbst, wenn es fehlt
         run: |
           mkdir geholt
