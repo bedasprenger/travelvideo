@@ -274,7 +274,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert vorkommen(selfie, szenen) == [selfie["name"] + ".mp4"] and strom(szenen / f"{selfie['name']}.mp4")[3] == 1
         assert not vorkommen(schwach, szenen) and not vorkommen(schwach, film / "Szenen_Auswahl")
         reihe = [c.name for c in clips]  # Foto 1 um 10.30 Uhr UTC: nach DJI_0001, vor DJI_0002
-        assert "DJI_0000" in reihe[0] and not any("DJI_0002" in n for n in reihe[:reihe.index(eins["name"] + ".mp4")])
+        # (welche Videos dabei sind, hängt davon ab, welche davon Selfies wurden)
+        stelle = reihe.index(eins["name"] + ".mp4")
+        frueh = [bool(re.search("DJI_000[01]", n)) for n in reihe]
+        assert all(frueh[:stelle]) and not any(frueh[stelle:]), reihe
         assert "Fotomotiv 3" in " ".join(t.get("text", "") for a in Server.anfragen
                                          for t in a["input"][0]["content"] if "Du schreibst den" in t.get("text", ""))
         with wave.open(str(film / "Kommentar.wav")) as w:
