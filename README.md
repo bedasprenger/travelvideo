@@ -5,18 +5,25 @@ Macht aus den Aufnahmen einer Reise das Material für einen Film in PowerDirecto
 ## Reisefilm: Das Gesamtprogramm
 
 Ein Fenster für alles: Ordner wählen, Angaben machen, "Film erstellen". Danach laufen alle Schritte
-ohne weitere Fragen:
+selbständig, mit einem kurzen Halt nach dem ersten:
 
-1. Clips vorbereiten (01) und die schönsten Szenen auswählen (02)
-2. Auf Höhepunkte zuschneiden (03), wiederholt, bis die gewünschte Filmlänge ungefähr stimmt
-3. Reiseroute ermitteln (04)
-4. Kommentar, Titel und Suno-Prompt schreiben (07): Fakten über die Google-Suche, jeder Satz wird
+1. Die schönsten Fotos (Vorgabe: höchstens 20) in kurze Clips mit Kamerafahrt verwandeln (09). Danach
+   hält das Programm einmal an: Clips ansehen, weglassen oder durch eigene ersetzen, dann "Weiter"
+2. Clips vorbereiten (01) und die schönsten Szenen auswählen (02)
+3. Auf Höhepunkte zuschneiden (03), wiederholt, bis die gewünschte Filmlänge ungefähr stimmt
+4. Reiseroute ermitteln (04)
+5. Kommentar, Titel und Suno-Prompt schreiben (07): Fakten über die Google-Suche, jeder Satz wird
    dagegen geprüft, nicht Belegtes fällt weg
-5. Kommentar sprechen (05), Titelspur zeichnen (06), beste Selfies heraussuchen (08)
+6. Kommentar sprechen (05), Titelspur zeichnen (06), beste Selfies heraussuchen (08)
 
 **Download:** [reisefilm_portabel.zip](https://github.com/bedasprenger/travelvideo/raw/claude/project-thread-56tmh0/download/reisefilm_portabel.zip)
 (ganz entpacken, dann `reisefilm starten.cmd` doppelklicken). Das Fenster ist Microsoft Edge im App-Modus;
 die Seite liefert das Programm selbst, sie ist nur auf diesem PC erreichbar.
+
+Die Foto-Clips liegen im Unterordner `Foto_Clips` des Quellordners, neben jedem eine Kopie des Fotos.
+Eigene Clips, zum Beispiel aus Google Flow, einfach dort hineinkopieren. Das Programm erkennt am ersten
+Bild, zu welchem Foto sie gehören, und nimmt sie anstelle seiner Kamerafahrt, ohne Ton und in der
+Auflösung und Bildrate des Films. Ihre Länge zählt zur Filmlänge.
 
 Jeder Film liegt in einem eigenen Unterordner des Quellordners (`Film`, `Film 2`, ...) mit
 `Szenen_Zuschnitt`, `Kommentar.wav`, `Titelspur`, `Selfies` und `Suno_Prompt.txt`. Bewertungen der Clips

@@ -49,6 +49,8 @@ STANDARDMODELL = "gemini-helium"  # günstiger: --modell gemini-3.5-flash-lite
 PREISE = {"gemini-helium": (1.50, 7.50), "gemini-3.5-flash-lite": (0.30, 2.50)}
 
 ENDUNGEN = {".mp4", ".mov"}
+# Ohne dies blitzt für jeden ffmpeg-Aufruf ein Fenster auf, wenn das Gesamtprogramm selbst keines hat
+VERSTECKT = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 EINGANG = "Vorbereitet"
 AUSGANG = "Szenen_Auswahl"
 # Liegen bewusst neben "Szenen_Auswahl": Dort soll Strg+A nur Clips erfassen.
@@ -172,7 +174,7 @@ def starte(befehl: list[str]) -> str:
     """Führt ffmpeg/ffprobe aus und liefert die Ausgabe, sonst ClipFehler."""
     ergebnis = subprocess.run(
         befehl, stdin=subprocess.DEVNULL, capture_output=True,
-        encoding="utf-8", errors="replace",
+        encoding="utf-8", errors="replace", **VERSTECKT,
     )
     if ergebnis.returncode != 0:
         zeilen = ergebnis.stderr.strip().splitlines()

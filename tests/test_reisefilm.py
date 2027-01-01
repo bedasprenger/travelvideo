@@ -64,6 +64,10 @@ def antwort(inhalt):
                                "land": "Portugal", "stadt": "Lissabon", "ort": ort, "beleg": "Schild",
                                "sicherheit": ["sicher", "unsicher", "wahrscheinlich"][i]}
                               for i, ort in enumerate(ORTE)]}
+    if "sollen als kurze Clips" in erster:  # Foto 5 ist Ausschuss
+        nummern = [int(n) for n in re.findall(r"Foto (\d+):", " ".join(t.get("text", "") for t in inhalt))]
+        return {"bilder": [{"nr": n, "geeignet": n != 5, "note": 8, "x": 70, "y": 40, "motiv": f"Fotomotiv {n}"}
+                           for n in nummern]}
     if "Recherchiere" in erster:
         return {"fakten": "Altstadt: - gegründet 1256"}
     if "Du schreibst den gesprochenen Kommentar" in erster:
@@ -113,6 +117,15 @@ def warte(bis=("fertig",), frist=240):
     return s
 
 
+def strom(datei):
+    """Breite, Höhe, Bildrate und Tonspuren eines Clips."""
+    s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,"
+                                   "r_frame_rate", "-of", "json", str(datei)], capture_output=True, check=True)
+                   .stdout)["streams"]
+    v = next(x for x in s if x["codec_type"] == "video")
+    return v["width"], v["height"], v["r_frame_rate"], sum(x["codec_type"] == "audio" for x in s)
+
+
 def dauer(datei):
     return float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                  "stream=duration", "-of", "csv=p=0", str(datei)], capture_output=True,
@@ -134,8 +147,13 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     for nr in range(12):
         zeit = datetime(2024, 6, 1 + nr // 4, 9 + nr % 4, tzinfo=timezone.utc).timestamp()
         os.utime(quelle / f"DJI_{nr:04}.MP4", (zeit, zeit))
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360", "-frames:v", "1",
-                    str(quelle / "Foto.jpg")], check=True)
+    for nr, (muster, zeit) in enumerate([("testsrc=s=640x360", (1, 10)), ("smptebars=s=640x480", (1, 12)),
+                                         ("mandelbrot=s=360x640", (2, 10)), ("rgbtestsrc=s=640x426", (3, 10)),
+                                         ("testsrc2=s=640x360", (3, 11))], 1):
+        datei = quelle / f"Foto {nr}.jpg"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", muster, "-frames:v", "1", str(datei)], check=True)
+        zeit = datetime(2024, 6, *zeit, 30, tzinfo=timezone.utc).timestamp()
+        os.utime(datei, (zeit, zeit))
 
     umgebung.update(LOCALAPPDATA=str(Path(tmp) / "merk"), XDG_CACHE_HOME=str(Path(tmp) / "merk"))
     p = subprocess.Popen([*PROGRAMM, "--kein-fenster"], stdout=subprocess.PIPE, encoding="utf-8", env=umgebung)
@@ -149,18 +167,19 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         hole("/api/start", code=403, kopf={"X-Marke": "falsch"})
         hole("/api/start", code=403, kopf={"X-Marke": basis_url.split("marke=")[1], "Host": "boese.example"})
         fremd = Path(tmp) / "fremd.jpg"
-        fremd.write_bytes((quelle / "Foto.jpg").read_bytes())
+        fremd.write_bytes((quelle / "Foto 1.jpg").read_bytes())
         hole("/bild?pfad=" + urllib.parse.quote(str(fremd)), code=400)
         assert b"Neuer Reisefilm" in hole("/?marke=" + basis_url.split("marke=")[1])
 
         weg = "/api/pruefen?pfad=" + urllib.parse.quote(str(quelle))
         while not (fund := hole(weg))["fertig"]:
             time.sleep(0.1)
-        assert (fund["videos"], fund["fotos"], fund["tage"], fund["freier_name"]) == (12, 1, 3, "Film"), fund
+        assert (fund["videos"], fund["fotos"], fund["tage"], fund["freier_name"]) == (12, 5, 3, "Film"), fund
         assert hole("/bild?pfad=" + urllib.parse.quote(fund["bilder"][0]["pfad"]))[:2] == b"\xff\xd8"
         assert hole("/api/ordner?pfad=" + urllib.parse.quote(str(quelle)))["videos"] == 12
 
-        angaben = {"film": "Film", "minuten": "0,7", "min": 4, "max": 6, "selfies": 2, "grenze": 1000}
+        angaben = {"film": "Film", "minuten": "0,7", "min": 4, "max": 6, "selfies": 2, "grenze": 1000,
+                   "fotosekunden": 2.5}
         auftrag = {"quelle": str(quelle), "angaben": angaben}
         assert "anderen Namen" in hole("/api/starten", {**auftrag, "angaben": {"film": "Selfies"}}, 400)
         assert "Filmlänge" in hole("/api/starten", {**auftrag, "angaben": {**angaben, "minuten": "x"}}, 400)
@@ -172,10 +191,43 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert "lehnt den Schlüssel" in warte(("fehler",))["meldung"]
         Server.fehlercode, Server.modelle_gesperrt = None, False
 
+        # Nach den Fotos hält das Programm an. Vier von fünf taugen, mehr als ein Viertel wäre zu viel
+        hole("/api/starten", auftrag)
+        warte(("wartet",))
+        sicht = hole("/api/fotos")
+        ordner = quelle / "Foto_Clips"
+        eins, zwei, drei, vier = sicht["fotos"]
+        assert [f["datei"] for f in sicht["fotos"]] == [f"Foto {n}.jpg" for n in (1, 2, 3, 4)], sicht
+        assert not sicht["offen"] and not any(f["eigener"] for f in sicht["fotos"]), sicht
+        assert not (quelle / "Vorbereitet").exists() and not (quelle / "Film" / "Szenen_Zuschnitt").exists()
+        for f in sicht["fotos"]:
+            assert strom(f["clip"]) == (320, 180, "30000/1001", 0) and abs(dauer(f["clip"]) - 2.5) < 0.04, f
+            assert (ordner / f"{f['name']}.jpg").is_file()
+        assert hole("/video?pfad=" + urllib.parse.quote(eins["clip"]))[4:8] == b"ftyp"
+        hole("/video?pfad=" + urllib.parse.quote(str(quelle / "DJI_0000.MP4")), code=400)
+        assert "schon ein Film" in hole("/api/starten", auftrag, 400)
+
+        # Eigene Clips mit anderem Namen, Format, anderer Bildrate und mit Ton: Foto 3 (Hochformat, vom
+        # Dienst beschnitten) wird am Bild erkannt, ein fremdes Bild nicht. Halb kopierte warten.
+        def eigener(name, bild, filter_, sekunden):
+            subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-framerate", "24", "-i", str(bild), "-f", "lavfi",
+                            "-i", "sine", "-t", str(sekunden), "-vf", filter_, "-pix_fmt", "yuv420p",
+                            str(ordner / name)], check=True)
+        eigener("Langsame_Fahrt_202701011530.mp4", quelle / "Foto 3.jpg", "crop=360:202,scale=1280:720", 4)
+        eigener("download (3).mp4", quelle / "Foto 5.jpg", "negate,scale=720:720", 3)
+        (ordner / "halb.mp4").write_bytes((ordner / "download (3).mp4").read_bytes()[:3000])
+        sicht = hole("/api/fotos")
+        assert [f["eigener"] for f in sicht["fotos"]] == [False, False, True, False], sicht
+        assert {o["name"]: o["lesbar"] for o in sicht["offen"]} == {"download (3).mp4": True, "halb.mp4": False}
+        assert "noch nicht lesen" in hole("/api/weiter", {"weg": []}, 400)
+        (ordner / "halb.mp4").unlink()
+        hole("/api/zuordnen", {"clip": "download (3).mp4", "foto": vier["name"]})
+        sicht = hole("/api/fotos")
+        assert not sicht["offen"] and sicht["fotos"][3]["eigener"] and abs(sicht["fotos"][3]["sekunden"] - 3) < .1
+
         # Anhalten mitten in der Arbeit, danach geht es dort weiter
         verlangsamt[0] = 0.5
-        hole("/api/starten", auftrag)
-        assert "schon ein Film" in hole("/api/starten", auftrag, 400)
+        hole("/api/weiter", {"weg": [zwei["name"]]})
         while len(Server.anfragen) < 6:
             time.sleep(0.05)
         hole("/api/anhalten", {})
@@ -185,14 +237,22 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         assert bewertet >= 1
 
         hole("/api/starten", auftrag)
-        s = warte()
+        s = warte()  # kein zweiter Halt, die Fotos sind bestätigt
         film, e = quelle / "Film", s["ergebnis"]
         print("\n".join(s["protokoll"]))
-        assert [x["stand"] for x in s["schritte"]] == ["fertig"] * 8, s["schritte"]
+        assert [x["stand"] for x in s["schritte"]] == ["fertig"] * 9, s["schritte"]
         clips = sorted((film / "Szenen_Zuschnitt").iterdir())
         laenge = sum(map(dauer, clips))
         assert abs(laenge - 42) <= 9, laenge
         assert [c.name for c in clips] == sorted(c.name for c in clips) and clips[0].name.startswith("20240601_")
+        im_film = {c.name: c for c in clips if c.stem.endswith("_Foto")}
+        assert sorted(im_film) == [f"{f['name']}.mp4" for f in (eins, drei, vier)] and e["fotos"] == 3, im_film
+        assert all(strom(c) == (320, 180, "30000/1001", 0) for c in im_film.values())
+        assert all(abs(dauer(c) - soll) < 0.06 for c, soll in zip(im_film.values(), (2.5, 4, 3))), im_film
+        reihe = [c.name for c in clips]  # Foto 1 um 10.30 Uhr UTC: nach DJI_0001, vor DJI_0002
+        assert "DJI_0000" in reihe[0] and not any("DJI_0002" in n for n in reihe[:reihe.index(eins["name"] + ".mp4")])
+        assert "Fotomotiv 3" in " ".join(t.get("text", "") for a in Server.anfragen
+                                         for t in a["input"][0]["content"] if "Du schreibst den" in t.get("text", ""))
         with wave.open(str(film / "Kommentar.wav")) as w:
             assert abs(w.getnframes() / w.getframerate() - laenge) < 0.05
         assert abs(dauer(film / "Titelspur" / "Titelspur.mov") - laenge) < 0.1
@@ -228,18 +288,32 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         warte()
         assert gesprochen[saetze:] == ["Ganz neu im Juni 2024 durch Lissabon."], gesprochen[saetze:]
 
+        # "Fotos ändern": Foto 1 kommt als eigener Clip unter gleichem Namen, Foto 2 kommt dazu
+        hole("/api/starten", {**auftrag, "fotos_zeigen": True})
+        warte(("wartet",))
+        assert [f["dabei"] for f in hole("/api/fotos")["fotos"]] == [True, False, True, True]
+        Path(eins["clip"]).write_bytes((ordner / "Langsame_Fahrt_202701011530.mp4").read_bytes())
+        assert hole("/api/fotos")["fotos"][0]["eigener"]
+        hole("/api/weiter", {"weg": []})
+        assert warte()["ergebnis"]["fotos"] == 4
+        assert abs(dauer(film / "Szenen_Zuschnitt" / f"{eins['name']}.mp4") - 4) < 0.05
+        with wave.open(str(film / "Kommentar.wav")) as w:
+            laenge = sum(map(dauer, (film / "Szenen_Zuschnitt").iterdir()))
+            assert abs(w.getnframes() / w.getframerate() - laenge) < 0.05
+
         # Zweiter Film ohne Kommentar: der erste bleibt, wie er ist
         stand = {d: d.stat().st_mtime_ns for d in film.rglob("*") if d.is_file()}
         hole("/api/starten", {**auftrag, "angaben": {**angaben, "film": "Kurz", "minuten": 0.4,
-                                                    "sprache": "ohne", "titel": "Mein | Titel", "selfies": 0}})
+                                                    "sprache": "ohne", "titel": "Mein | Titel", "selfies": 0, "fotos": 0}})
         s = warte()
         assert {d: d.stat().st_mtime_ns for d in film.rglob("*") if d.is_file()} == stand
         assert not (quelle / "Kurz" / "Kommentar.wav").exists() and s["ergebnis"]["titel"] == "Mein Titel"
-        assert [x["stand"] for x in s["schritte"]].count("ausgelassen") == 2
+        assert [x["stand"] for x in s["schritte"]].count("ausgelassen") == 3
 
         # Die Kostengrenze hält die Arbeit an
         hole("/api/starten", {**auftrag, "angaben": {**angaben, "film": "Teuer", "sprache": "de",
-                                                    "hinweis": "Neue Angabe", "grenze": 0.5}})
+                                                    "hinweis": "Neue Angabe", "grenze": 0.5,
+                                                    "kontrolle": False}})
         assert "Kostengrenze" in warte(("fehler",))["meldung"]
     finally:
         p.kill()

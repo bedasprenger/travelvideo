@@ -160,8 +160,14 @@ def saubere_zeile(text) -> str:
 def lies_motive(quelle: Path) -> dict[str, str]:
     """Dateistamm des vorbereiteten Clips -> Motiv aus 02_select.py."""
     bewertungen = s2.lade_speicher(quelle / s2.SPEICHERDATEI)["bewertungen"]
-    return {Path(k.split("|")[0]).stem.lower(): saubere_zeile(b.get("motiv", ""))
-            for k, b in bewertungen.items()}
+    motive = {Path(k.split("|")[0]).stem.lower(): saubere_zeile(b.get("motiv", ""))
+              for k, b in bewertungen.items()}
+    try:  # Fotos heissen im Film wie die Aufnahme, mit "_Foto" am Ende (09_fotos.py)
+        fotos = json.loads((quelle / "Fotos_Bewertung.json").read_text("utf-8"))["noten"]
+    except (OSError, ValueError, KeyError):
+        return motive
+    return motive | {Path(k.split("|")[0]).stem.lower() + "_foto": saubere_zeile(b.get("motiv", ""))
+                     for k, b in fotos.items()}
 
 
 def motiv_von(stamm: str, motive: dict[str, str]) -> str:

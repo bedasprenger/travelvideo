@@ -95,8 +95,8 @@ WEITERE = {"03_trim": ["02_select.py"], "04_route": ["02_select.py", "orte.csv.g
            "06_titel": ["05_kommentar.py", "stimmprobe.py", "02_select.py", "EBGaramond-SemiBold.ttf",
                         "EBGaramond-OFL.txt"],
            "reisefilm": ["oberflaeche.html", "01_split.py", "02_select.py", "03_trim.py", "04_route.py",
-                         "05_kommentar.py", "06_titel.py", "07_texte.py", "08_selfies.py", "stimmprobe.py",
-                         "orte.csv.gz", "EBGaramond-SemiBold.ttf", "EBGaramond-OFL.txt"]}
+                         "05_kommentar.py", "06_titel.py", "07_texte.py", "08_selfies.py", "09_fotos.py",
+                         "stimmprobe.py", "orte.csv.gz", "EBGaramond-SemiBold.ttf", "EBGaramond-OFL.txt"]}
 PAKETLISTE = {"03_trim": "02_select", "04_route": "02_select",
               "stimmprobe": "02_select", "05_kommentar": "02_select"}  # gleiche Pakete, also dieselbe Liste
 

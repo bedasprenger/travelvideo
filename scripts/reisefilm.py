@@ -53,14 +53,15 @@ def lade(name: str):
 
 
 k5 = lade("05_kommentar")
+f9 = lade("09_fotos")
 s2 = k5.s2
 
 FILMDATEI = "Film.json"
 KORREKTUREN = "Route_Korrekturen.json"
 FOTOS = {".jpg", ".jpeg"}
-RESERVIERT = {"vorbereitet", "szenen_auswahl", "szenen_zuschnitt", "titelspur", "selfies",
+RESERVIERT = {"vorbereitet", "foto_clips", "szenen_auswahl", "szenen_zuschnitt", "titelspur", "selfies",
               "kommentar_teile", "con", "prn", "aux", "nul"}
-SCHRITTE = [("teilen", "Clips vorbereiten"), ("auswahl", "Schönste Szenen auswählen"),
+SCHRITTE = [("fotos", "Fotos in Clips verwandeln"), ("teilen", "Clips vorbereiten"), ("auswahl", "Schönste Szenen auswählen"),
             ("zuschnitt", "Auf Höhepunkte zuschneiden"), ("route", "Reiseroute ermitteln"),
             ("texte", "Kommentar schreiben"), ("stimme", "Kommentar sprechen"),
             ("titel", "Titelspur zeichnen"), ("selfies", "Selfies heraussuchen")]
@@ -68,9 +69,11 @@ AUFSCHLAG = 1.33        # so viel länger muss die Auswahl sein, damit sie nach 
 ABWEICHUNG = 0.05       # diese Abweichung von der Wunschlänge ist in Ordnung
 RUNDEN = 3
 RUHE = 300              # so viele Sekunden ohne Fenster, dann beendet sich das Programm
-VERSTECKT = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+VERSTECKT = s2.VERSTECKT
+FOTOANTEIL = 0.25       # höchstens so viel der Filmlänge zeigt Fotos
+FLOW = "https://labs.google/fx/tools/flow"
 VORGABEN = {"film": "Film", "titel": "", "untertitel": "", "minuten": 20.0, "sprache": "zh",
-            "hinweis": "", "selfies": 10, "min": 5.0, "max": 10.0, "mindestnote": 5.0,
+            "hinweis": "", "selfies": 10, "fotos": 20, "fotosekunden": 5.0, "kontrolle": True, "min": 5.0, "max": 10.0, "mindestnote": 5.0,
             "modell": s2.STANDARDMODELL, "grenze": 15.0}
 
 
@@ -99,6 +102,8 @@ def pruefe_angaben(roh: dict) -> dict:
                                      ("max", "Die längste Szene", 1, 60),
                                      ("mindestnote", "Die Mindestnote", 1, 10),
                                      ("grenze", "Die Kostengrenze", 0, 1000),
+                                     ("fotos", "Die Zahl der Fotos", 0, 200),
+                                     ("fotosekunden", "Die Dauer je Foto", 1, 20),
                                      ("selfies", "Die Zahl der Selfies", 0, 200)):
         try:
             a[feld] = float(str(a[feld]).replace(",", "."))
@@ -106,7 +111,7 @@ def pruefe_angaben(roh: dict) -> dict:
             raise s2.Abbruch(f"{name} muss eine Zahl sein.") from None
         if not klein <= a[feld] <= gross:
             raise s2.Abbruch(f"{name} muss zwischen {klein:g} und {gross:g} liegen.")
-    a["selfies"] = int(a["selfies"])
+    a["selfies"], a["fotos"], a["kontrolle"] = int(a["selfies"]), int(a["fotos"]), a["kontrolle"] is True
     if a["min"] > a["max"]:
         raise s2.Abbruch("Die kürzeste Szene darf nicht länger als die längste sein.")
     if a["sprache"] not in ("zh", "de", "ohne") or a["modell"] not in s2.PREISE:
@@ -217,7 +222,9 @@ class Pruefung:
         fest += 60_000 * ein + 12_000 * aus               # Route mit Standbildern
         fest += 150_000 * ein + 45_000 * aus              # Recherche, Texte, Prüfung, Mundart
         fest += (min(fotos, 600) + 60) * (300 * ein + 40 * aus)  # Selfies
-        return {"fest": fest, "pro_minute": AUFSCHLAG * 60 * bild * ein + 9 * 700 * (ein + aus),
+        noten = f9.lade_speicher(self.quelle)["noten"].values()
+        neu = max(0, min(fotos, f9.MAX_FOTOS) - sum(n.get("modell") == modell for n in noten))
+        return {"fest": fest, "fotos": neu * (300 * ein + 100 * aus), "pro_minute": AUFSCHLAG * 60 * bild * ein + 9 * 700 * (ein + aus),
                 "stimme": 0.45 * 60 * k5.USD_PRO_SEKUNDE}
 
 
@@ -226,7 +233,7 @@ class Pruefung:
 # --------------------------------------------------------------------------
 
 class Auftrag:
-    def __init__(self, quelle: Path, angaben: dict, schluessel: str):
+    def __init__(self, quelle: Path, angaben: dict, schluessel: str, fotos_zeigen: bool = False):
         self.quelle, self.angaben, self.schluessel = quelle, angaben, schluessel
         self.film = quelle / angaben["film"]
         self.zustand = "laeuft"
@@ -241,6 +248,10 @@ class Auftrag:
         self.beendet = 0.0
         self.prozess: subprocess.Popen | None = None
         self.halt = threading.Event()
+        self.fotos_zeigen = fotos_zeigen  # auch dann anhalten, wenn die Fotos schon bestätigt sind
+        self.freigabe = threading.Event()
+        self.sichtung: f9.Sichtung | None = None
+        self.gewartet = 0.0
         self.zu_teuer = False
         self.kostendatei = merkordner() / f"kosten_{os.getpid()}_{int(time.time() * 1000)}.txt"
         self.kosten = 0.0
@@ -337,12 +348,12 @@ class Auftrag:
                     "Arbeit ist gespeichert. Grenze erhöhen und fortsetzen.")
             if code == 0:
                 return
-            if code == 1 and programm in ("01_split", "02_select", "03_trim"):
+            if code == 1 and programm in ("01_split", "02_select", "03_trim", "09_fotos"):
                 if versuch == 1:
                     continue
                 fehler = [z for z in zeilen if "FEHLER - " in z]
                 namen = ", ".join(sorted({re.sub(r"^\[\d+/\d+\] ", "", z).split(": ")[0] for z in fehler}))
-                self.hinweise.append(f"{self.schritt(kennung)['name']}: {len(fehler)} Clips liessen sich "
+                self.hinweise.append(f"{self.schritt(kennung)['name']}: {len(fehler)} Aufnahmen liessen sich "
                                      f"nicht verarbeiten und fehlen ({namen[:300]}).")
                 return
             text = "\n".join(zeilen)
@@ -408,7 +419,8 @@ class Auftrag:
         return code, zeilen
 
     def zeige_bild(self, name: str, text: str) -> None:
-        for ordner in (self.film / "Szenen_Auswahl", self.quelle / "Vorbereitet", self.quelle):
+        for ordner in (self.film / "Szenen_Auswahl", self.quelle / "Vorbereitet", self.quelle,
+                       self.quelle / f9.ORDNER):
             if (ordner / name).is_file():
                 self.bild, self.bildtext = str(ordner / name), text
                 return
@@ -442,8 +454,8 @@ class Auftrag:
 
     def arbeite(self) -> None:
         a, film, quelle = self.angaben, self.film, self.quelle
-        self.beginne("teilen", "Prüfe Werkzeuge und Zugang zu Gemini ...")
-        _, self.ffprobe = hole_werkzeuge()
+        self.beginne("fotos", "Prüfe Werkzeuge und Zugang zu Gemini ...")
+        self.ffmpeg, self.ffprobe = hole_werkzeuge()
         if not self.schluessel:
             raise s2.Abbruch("Es fehlt der Gemini-Schlüssel.")
         self.pruefe_zugang()
@@ -452,10 +464,12 @@ class Auftrag:
         self.raeume_reste_auf()
         self.merke()
 
+        foto_sekunden = self.baue_fotos()
+        self.beginne("teilen")
         self.rufe("teilen", "01_split", quelle)
         self.beende("teilen")
 
-        self.waehle_szenen(vorher)
+        self.waehle_szenen(vorher, foto_sekunden)
 
         modell = ("--modell", a["modell"])
         self.beginne("route")
@@ -494,13 +508,66 @@ class Auftrag:
             self.beende("selfies", "nicht gewünscht", "ausgelassen")
         self.ergebnis = self.fasse_zusammen(route)
 
-    def waehle_szenen(self, vorher: dict) -> None:
+    def baue_fotos(self) -> float:
+        """Fotos wählen, umwandeln, ansehen lassen und einbauen. Liefert ihre Filmzeit."""
+        a = self.angaben
+        # In einem kurzen Film sollen die Fotos die Videos nicht verdrängen
+        anzahl = min(a["fotos"], int(a["minuten"] * 60 * FOTOANTEIL / a["fotosekunden"]))
+        if not medien(self.quelle)[1]:
+            anzahl = 0
+        # Auch ohne Fotos: Ein früherer Durchgang kann welche eingebaut haben
+        if anzahl or (self.film / f9.FILMDATEI).exists():
+            self.rufe("fotos", "09_fotos", self.quelle, "--film", self.film, "--anzahl", anzahl,
+                      "--sekunden", a["fotosekunden"], "--modell", a["modell"])
+            self.sichtung = f9.Sichtung(self.quelle, self.film, self.ffmpeg, self.ffprobe)
+            stand = lies_json(self.film / f9.FILMDATEI, {})
+            namen = [f["name"] for f in stand["wahl"]]
+            if namen and (self.fotos_zeigen or a["kontrolle"] and stand.get("bestaetigt") != namen):
+                self.warte_auf_freigabe()
+            self.rufe("fotos", "09_fotos", self.quelle, "--film", self.film, "--einbauen")
+        fotos = [v for v in medien(self.film / "Szenen_Zuschnitt")[0] if v.stem.endswith(f9.ENDE)] \
+            if (self.film / "Szenen_Zuschnitt").is_dir() else []
+        if not fotos:
+            self.beende("fotos", "nicht gewünscht" if not a["fotos"] else "keine passenden Fotos", "ausgelassen")
+            return 0.0
+        sekunden = sum(k5.bildlaenge(self.ffprobe, v) for v in fotos)
+        self.beende("fotos", f"{len(fotos)} Fotos, {k5.zeige_zeit(sekunden)} min")
+        return sekunden
+
+    def warte_auf_freigabe(self) -> None:
+        """Hält an, bis die Foto-Clips angesehen und allenfalls ersetzt sind."""
+        self.schritt("fotos").update(text="Warten auf deine Kontrolle", nr=0, von=0, rest=None)
+        beginn = time.time()
+        self.zustand = "wartet"
+        self.merke()
+        wach(False)
+        try:
+            while not self.freigabe.wait(0.5):
+                if self.halt.is_set():
+                    raise Anhalten
+        finally:
+            dauer = time.time() - beginn
+            self.gewartet += dauer
+            self.schritt("fotos")["beginn"] += dauer
+        wach(True)
+        self.zustand = "laeuft"
+        self.merke()
+
+    def gib_frei(self, weg: list[str]) -> None:
+        datei = self.film / f9.FILMDATEI
+        stand = lies_json(datei, {})
+        s2.speichere(datei, {**stand, "weg": weg, "bestaetigt": [f["name"] for f in stand["wahl"]]})
+        self.zustand = "laeuft"
+        self.freigabe.set()
+
+    def waehle_szenen(self, vorher: dict, foto_sekunden: float) -> None:
         """Wählt und schneidet, bis die Filmlänge passt. Nur neu dazugekommene Clips kosten."""
         a = self.angaben
-        ziel = a["minuten"] * 60
-        fuer = [a[k] for k in ("minuten", "min", "max", "mindestnote", "modell")]
+        ganz = a["minuten"] * 60
+        ziel = max(ganz - foto_sekunden, ganz * 0.2)  # so viel Zeit bleibt für die Videos
+        fuer = [*(a[k] for k in ("minuten", "min", "max", "mindestnote", "modell")), round(foto_sekunden)]
         zuletzt = vorher.get("auswahl", {})
-        minuten = zuletzt["minuten"] if zuletzt.get("fuer") == fuer else a["minuten"] * AUFSCHLAG
+        minuten = zuletzt["minuten"] if zuletzt.get("fuer") == fuer else ziel / 60 * AUFSCHLAG
         self.uebernimm_stellen()
         auswahl_davor = 0.0
         for runde in range(1, RUNDEN + 1):
@@ -514,11 +581,11 @@ class Auftrag:
             self.beginne("zuschnitt", zusatz)
             self.rufe("zuschnitt", "03_trim", self.film, "--ja", "--min", a["min"], "--max", a["max"],
                       "--modell", a["modell"])
-            anzahl, film = self.laenge("Szenen_Zuschnitt")
+            film = self.laenge("Szenen_Zuschnitt")[1] - foto_sekunden
             self.beende("zuschnitt", f"{anzahl} Szenen, {k5.zeige_zeit(film)} min")
             s2.speichere(self.film / FILMDATEI, {**lies_json(self.film / FILMDATEI, {}),
                                                  "auswahl": {"fuer": fuer, "minuten": minuten}})
-            if not film or abs(film - ziel) <= max(ABWEICHUNG * ziel, 8):
+            if film <= 0 or abs(film - ziel) <= max(ABWEICHUNG * ganz, 8):
                 return
             if film < ziel and auswahl <= auswahl_davor + 1:
                 break  # mehr gute Szenen gibt es nicht
@@ -526,7 +593,7 @@ class Auftrag:
             if runde < RUNDEN:
                 minuten = auswahl * ziel / film / 60
         wort = "kürzer" if film < ziel else "länger"
-        self.hinweise.append(f"Der Film ist mit {k5.zeige_zeit(film)} min {wort} als gewünscht"
+        self.hinweise.append(f"Der Film ist mit {k5.zeige_zeit(film + foto_sekunden)} min {wort} als gewünscht"
                              + (", weil es nicht mehr genügend gute Szenen gibt." if film < ziel else "."))
 
     def uebernimm_stellen(self) -> None:
@@ -558,7 +625,7 @@ class Auftrag:
         # Nur Stationen, die im Film vorkommen; ihr Bild zeigt, worum es geht
         im_film = {}
         for v in medien(self.film / "Szenen_Zuschnitt")[0]:
-            stamm = re.sub(r"_part\d+$", "", v.stem, flags=re.I)
+            stamm = re.sub(r"_(part\d+|Foto)$", "", v.stem, flags=re.I)
             im_film[re.sub(r"^\d{8}_\d{6}_(?=.)", "", stamm)] = im_film[stamm] = str(v)
         orte = []
         for s in route:
@@ -570,7 +637,8 @@ class Auftrag:
         suno = (self.film / "Suno_Prompt.txt").read_text("utf-8-sig").split("\n\n", 1)
         titel = next((z.split("|") for z in (self.film / "Titelspur/Titel.txt").read_text(
             "utf-8-sig").splitlines() if "| Titel |" in z and z[0] != "#"), ["", "", "", "", ""])
-        return {"clips": anzahl, "sekunden": sekunden, "orte": orte, "suno": suno[-1].strip(),
+        fotos = sum(v.stem.endswith(f9.ENDE) for v in medien(self.film / "Szenen_Zuschnitt")[0])
+        return {"clips": anzahl, "fotos": fotos, "sekunden": sekunden, "orte": orte, "suno": suno[-1].strip(),
                 "suno_hinweis": suno[0], "titel": titel[3].strip(), "untertitel": titel[4].strip(),
                 "kommentar": self.angaben["sprache"] != "ohne",
                 "selfies": self.angaben["selfies"] and len(list((self.film / "Selfies").glob("*")))}
@@ -580,9 +648,9 @@ class Auftrag:
         return {"zustand": self.zustand, "meldung": self.meldung, "hinweise": self.hinweise,
                 "quelle": str(self.quelle), "film": str(self.film), "angaben": self.angaben,
                 "kosten": self.kosten, "bild": self.bild, "bildtext": self.bildtext, "ergebnis": self.ergebnis,
-                "dauer": (self.beendet or jetzt) - self.begonnen,
+                "dauer": (self.beendet or jetzt) - self.begonnen - self.gewartet,
                 "schritte": [{**s, "dauer": s["dauer"] + (jetzt - s["beginn"] if s["beginn"]
-                                                          and s["stand"] == "laeuft" else 0)}
+                                                          and s["stand"] == "laeuft" and self.zustand != "wartet" else 0)}
                              for s in self.schritte],
                 "protokoll": list(self.protokoll)[-120:]}
 
@@ -607,6 +675,7 @@ class Programm:
         self.gesehen = time.time()
         self.bilder = Path(tempfile.mkdtemp(prefix="reisefilm_"))
         self.bildsperre = threading.Semaphore(3)
+        self.fotosperre = threading.Lock()
 
     def schluessel(self) -> str:
         """Der Schlüssel; ein frisch in Windows eingetragener gilt ohne Neuanmeldung."""
@@ -679,9 +748,9 @@ class Programm:
         if not schluessel:
             raise s2.Abbruch("Es fehlt der Gemini-Schlüssel.")
         with self.sperre:
-            if self.auftrag and self.auftrag.zustand == "laeuft":
+            if self.auftrag and self.auftrag.zustand in ("laeuft", "wartet"):
                 raise s2.Abbruch("Es entsteht gerade schon ein Film.")
-            self.auftrag = Auftrag(quelle, angaben, schluessel)
+            self.auftrag = Auftrag(quelle, angaben, schluessel, daten.get("fotos_zeigen") is True)
             self.auftrag.starte()
         s2.speichere(merkordner() / "zuletzt.json", {"quelle": str(quelle)})
         return self.auftrag.zeige()
@@ -689,7 +758,7 @@ class Programm:
     def korrigiere(self, daten: dict) -> dict:
         """Merkt sich richtiggestellte Orte im Quellordner; sie gelten für jeden Film daraus."""
         auftrag = self.auftrag
-        if not auftrag or auftrag.zustand == "laeuft":
+        if not auftrag or auftrag.zustand in ("laeuft", "wartet"):
             raise s2.Abbruch("Im Moment lassen sich keine Orte ändern.")
         datei = auftrag.quelle / KORREKTUREN
         alle = {k["datei"]: k for k in lies_json(datei, [])}
@@ -699,12 +768,53 @@ class Programm:
         s2.speichere(datei, list(alle.values()))
         return {}
 
+    def wartender(self) -> Auftrag:
+        if not self.auftrag or self.auftrag.zustand != "wartet" or self.auftrag.freigabe.is_set():
+            raise s2.Abbruch("Im Moment gibt es keine Fotos zu prüfen.")
+        return self.auftrag
+
+    def fotos(self) -> dict:
+        auftrag = self.wartender()
+        with self.fotosperre:  # eine Sichtung nach der anderen; das Fenster fragt alle zwei Sekunden
+            return auftrag.sichtung.sichte()
+
+    def ordne_zu(self, daten: dict) -> dict:
+        """Merkt sich, zu welchem Foto ein nicht erkannter Clip gehört."""
+        datei = self.wartender().film / f9.FILMDATEI
+        with self.fotosperre:
+            stand = lies_json(datei, {})
+            if daten["foto"] not in {f["name"] for f in stand["wahl"]}:
+                raise s2.Abbruch("Dieses Foto gehört nicht zum Film.")
+            s2.speichere(datei, {**stand, "zuordnung": {**stand.get("zuordnung", {}),
+                                                        str(daten["clip"]): daten["foto"]}})
+        return {}
+
+    def weiter(self, daten: dict) -> dict:
+        auftrag = self.wartender()
+        with self.fotosperre:
+            if any(not o["lesbar"] for o in auftrag.sichtung.sichte()["offen"]):
+                raise s2.Abbruch("Ein Clip lässt sich noch nicht lesen. Wird er noch kopiert? "
+                                 "Sonst bitte aus dem Ordner entfernen.")
+            auftrag.gib_frei([str(n) for n in daten.get("weg", [])])
+        return {}
+
+    def video(self, pfad: str) -> bytes:
+        """Ein Foto-Clip zum Abspielen im Fenster."""
+        datei = Path(pfad).resolve()
+        if not self.auftrag or datei.parent != (self.auftrag.quelle / f9.ORDNER).resolve() \
+                or datei.suffix.lower() not in s2.ENDUNGEN or datei.stat().st_size > 500e6:
+            raise s2.Abbruch("Kein Video")
+        return datei.read_bytes()
+
     def oeffne(self, was: str) -> dict:
+        if was == "flow":  # im gewohnten Browser, dort besteht die Anmeldung bei Google
+            webbrowser.open(FLOW)
+            return {}
         if not self.auftrag:
             raise s2.Abbruch("Es gibt noch keinen Film.")
         ziele = {"film": "", "szenen": "Szenen_Zuschnitt", "selfies": "Selfies", "titel": "Titelspur",
                  "kommentar": k5.TEXTDATEI, "titeltext": "Titelspur/Titel.txt"}
-        ziel = self.auftrag.film / ziele[was]
+        ziel = self.auftrag.quelle / f9.ORDNER if was == "fotos" else self.auftrag.film / ziele[was]
         if not ziel.exists():
             raise s2.Abbruch(f"Nicht gefunden: {ziel}")
         if os.name == "nt":
@@ -776,6 +886,14 @@ def baue_server(programm: Programm) -> ThreadingHTTPServer:
                 elif koerper is None and ort.path == "/bild":
                     self.antworte(programm.bild(werte["pfad"], int(werte.get("b", 480))), "image/jpeg",
                                   merken=True)
+                elif koerper is None and ort.path == "/video":
+                    self.antworte(programm.video(werte["pfad"]), "video/mp4")
+                elif koerper is None and ort.path == "/api/fotos":
+                    self.json(programm.fotos())
+                elif koerper is not None and ort.path == "/api/zuordnen":
+                    self.json(programm.ordne_zu(koerper))
+                elif koerper is not None and ort.path == "/api/weiter":
+                    self.json(programm.weiter(koerper))
                 elif koerper is None and ort.path == "/api/start":
                     self.json(programm.start())
                 elif koerper is None and ort.path == "/api/stand":
@@ -867,10 +985,13 @@ def main() -> int:
     if not args.kein_fenster:
         oeffne_fenster(url)
     try:
-        # Das Fenster meldet sich jede Sekunde, minimiert mindestens jede Minute
-        while (programm.auftrag and programm.auftrag.zustand == "laeuft") \
-                or time.time() - programm.gesehen < RUHE:
+        # Das Fenster meldet sich jede Sekunde, minimiert mindestens jede Minute. Gezählt werden
+        # Takte statt Uhrzeit: Nach dem Ruhezustand des PCs wäre die Frist sonst sofort vorbei.
+        takte, zuletzt = 0, 0.0
+        while (programm.auftrag and programm.auftrag.zustand == "laeuft") or takte < RUHE:
             time.sleep(1)
+            takte = takte + 1 if programm.gesehen == zuletzt else 0
+            zuletzt = programm.gesehen
     except KeyboardInterrupt:
         pass
     finally:

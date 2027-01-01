@@ -196,7 +196,7 @@ def finde_abschnitte(route: Path, clips: list[dict]) -> list[list]:
 
     abschnitte = []
     for c in clips:
-        stamm = re.sub(r"_part\d+$", "", c["datei"].stem)
+        stamm = re.sub(r"_(part\d+|Foto)$", "", c["datei"].stem)  # Foto: von 09_fotos.py
         s = zu_station.get(stamm) or next(
             (s for name, s in zu_station.items() if stamm.endswith("_" + name)), None)
         if not s:
